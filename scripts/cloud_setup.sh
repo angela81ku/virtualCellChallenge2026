@@ -67,8 +67,15 @@ else
         echo "$DEVICE 已有 $FSTYPE 檔案系統 —— 不重新格式化 (那會清掉資料)"
     else
         warn "$DEVICE 沒有檔案系統, 將格式化為 ext4"
-        read -rp "    確認要格式化 $DEVICE ? 打 yes 繼續: " reply
-        [[ "$reply" == "yes" ]] || die "已取消"
+        lsblk -o NAME,SIZE,TYPE,MOUNTPOINT,FSTYPE "$DEVICE"
+        # 非互動執行時 (ssh host 'bash script') 沒有 tty, read 會卡住或直接失敗。
+        # VCC_ASSUME_YES=1 跳過確認 —— 只在你已經看過上面那份 lsblk 時才用。
+        if [[ "${VCC_ASSUME_YES:-}" == "1" ]]; then
+            warn "VCC_ASSUME_YES=1, 跳過確認"
+        else
+            read -rp "    確認要格式化 $DEVICE ? 打 yes 繼續: " reply
+            [[ "$reply" == "yes" ]] || die "已取消"
+        fi
         sudo mkfs.ext4 -F "$DEVICE"
     fi
 

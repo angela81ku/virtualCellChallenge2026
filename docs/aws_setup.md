@@ -210,6 +210,12 @@ cd virtualCellChallenge2026
 bash scripts/cloud_setup.sh
 ```
 
+透過 `ssh host '...'` 非互動執行時沒有 tty，格式化前的確認會卡住。
+先自己用 `lsblk` 確認過是哪一顆之後，用 `VCC_ASSUME_YES=1 bash scripts/cloud_setup.sh` 跳過。
+
+> ⚠️ `r6i` 是 Nitro 機型，磁碟實際會叫 **`/dev/nvme1n1`**，跟 attach 時填的
+> `/dev/sdf` 完全不同。腳本是自動偵測的，不受影響。
+
 腳本做的事：格式化並掛載資料磁碟（**只在第一次，已有檔案系統時絕不重格**）、
 寫進 `/etc/fstab` 讓重開機自動掛載、裝 `uv`、建環境、裝 `vcc-cli`。
 
