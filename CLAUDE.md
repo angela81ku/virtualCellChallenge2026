@@ -35,6 +35,24 @@ Arc Institute [Virtual Cell Challenge 2026](https://virtualcellchallenge.org/)�
 - 產生提交檔用 `scripts/30_make_submission.py`。**必須串流寫檔** ——
   未壓縮約 17 GB，8 GB 的機器放不進記憶體。實測 gzip-1 降到 5 GB 只多花 2.7 分鐘
 
+### ⚠️ 打包提交檔需要 ≥ 32 GB RAM，這台 Mac 做不到
+
+2026-09-15 實測。產生 h5ad 沒問題（串流寫檔，峰值 0.63 GB），
+`vcc prep --dry-run` 也全數通過。但 prep 真的要寫出 `.vcc` 時：
+
+    This prediction has 2,086,123,310 stored entries (5,795 per cell);
+    packaging it may need about 22 GiB of RAM, more than the ~8 GiB total
+    on this machine. `vcc prep` may be killed by the OS with no error message.
+
+`vcc prep` 沒有串流或低記憶體模式（`--help` 裡沒有）。
+
+**不要靠降低密度來繞過。** 要塞進 8 GB 得把每顆細胞的表現基因數從 5,795 砍到
+約 1,580 —— 那不是建模選擇，是把預測弄殘（看起來會像定序深度只有三分之一）。
+官方的密度上限是 13,200/cell，等於 Arc 預期提交檔就是這麼密。
+
+→ **產生 h5ad 在本機做，`vcc prep` 與 `vcc submit` 搬到大記憶體機器**
+（Kaggle 30 GB 勉強、RunPod CPU pod 64 GB 安全）。這條路要在 10/22 之前先走通。
+
 ### 最貴的錯誤：把 context 標籤弄反
 
 官方 CLI 指南的原話 —— 標籤決定這顆細胞跟哪一份 held-out 資料比對，弄反了

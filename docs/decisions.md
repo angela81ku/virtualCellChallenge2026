@@ -15,8 +15,12 @@
 | 2026-09-14 | 一併鎖定 `pdex` | 沒有它 cell-eval2 退回 scanpy 算 DE, 官方明說兩個引擎的 DE 數字不同 —— 本機分數會與線上對不上 |
 | 2026-09-14 | 做兩個 baseline 而非一個 | `MeanBaseline`(multinomial 重抽樣) 對應官方 0 分的定義; `ControlSampleModel`(直接抽真實對照細胞) 保留真實的細胞間異質性。哪個分數高是經驗問題, 用 harness 量 |
 
+| 2026-09-15 | 提交檔用串流寫 HDF5 + gzip-1，不用 `ad.concat` | 完整提交 360,000 × 18,533 未壓縮 17 GB，8 GB 機器連單一 context 都放不下。串流後峰值記憶體 0.63 GB。gzip-1 把檔案壓到 5 GB 只多花 2.7 分鐘 |
+| 2026-09-15 | **打包與上傳必須在大記憶體機器上做** | `vcc prep` 實測需要約 22 GiB RAM 且無串流模式。降低密度不是選項（要砍到 1,580 基因/cell，等於把預測弄殘）。本機負責產生 h5ad，prep/submit 上雲 |
+
 ## 待決
 
 - [ ] 兩人各自的求職方向（comp-bio scientist vs ML engineer）→ 影響是否要投資 R/Nextflow
 - [ ] 公開訓練資料選哪幾個（注意 context B/C 是上皮系，公開 Perturb-seq 稀缺）
+- [ ] prep/submit 用哪台機器（Kaggle 30 GB 勉強夠 / RunPod CPU pod 64 GB 安全）
 - [ ] 要不要試 Arc 的 State（官方明載它「不足以贏得比賽」，但可當 benchmark）

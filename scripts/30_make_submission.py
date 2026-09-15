@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import argparse
+import functools
 import time
 from pathlib import Path
 
@@ -33,6 +34,10 @@ from vcc.models.baselines import ControlSampleModel, MeanBaseline
 from vcc.submit.package import SubmissionWriter, check_caps, context_label
 
 MODELS = {"control_sample": ControlSampleModel, "mean": MeanBaseline}
+
+# 這支要跑十幾分鐘。非 tty 時 Python 會緩衝 stdout, 進度全部卡在緩衝區裡,
+# 分不出是還在跑還是卡死了。
+print = functools.partial(print, flush=True)  # noqa: A001
 
 
 def main() -> int:
