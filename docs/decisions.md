@@ -11,6 +11,10 @@
 | 2026-09-14 | 修正提交格式認知：**不含對照細胞**，一個 h5ad 涵蓋三個 context | 先前根據 `manifest.json` 推算「138,400/context 含對照」是**錯的**。官網 /evaluation 明載含 `non-targeting` 列會被整份退回。正確形狀 360,000 × 18,533 |
 | 2026-09-14 | 工具鏈選型以「業界常用」為第二準則（求職導向） | 參賽主要目的是找工作。scanpy / pertpy / scvi-tools / decoupler 同時是比賽需要的與職缺會寫的，優先採用；不堆砌講不出所以然的 foundation model 關鍵字 |
 
+| 2026-09-14 | 本機評估直接用官方 `cell-eval2`, 不自己實作六個指標 | 它在 PyPI 上 (0.16.0), 與 Arc 線上計分同一套程式碼。自作的近似版會在關鍵時刻誤導決策。代價是多一個相依套件, 值得 |
+| 2026-09-14 | 一併鎖定 `pdex` | 沒有它 cell-eval2 退回 scanpy 算 DE, 官方明說兩個引擎的 DE 數字不同 —— 本機分數會與線上對不上 |
+| 2026-09-14 | 做兩個 baseline 而非一個 | `MeanBaseline`(multinomial 重抽樣) 對應官方 0 分的定義; `ControlSampleModel`(直接抽真實對照細胞) 保留真實的細胞間異質性。哪個分數高是經驗問題, 用 harness 量 |
+
 ## 待決
 
 - [ ] 兩人各自的求職方向（comp-bio scientist vs ML engineer）→ 影響是否要投資 R/Nextflow

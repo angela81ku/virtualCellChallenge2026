@@ -40,6 +40,21 @@ vcc submit prediction.vcc -m "model v3" --wait
 vcc skill install     # 裝給 coding agent 的官方 skill，升級 CLI 後要重跑
 ```
 
+## 本機評分 (`src/vcc/eval/harness.py`)
+
+用官方 `cell-eval2` 的 `vcc2026` preset, 不自己重寫指標。三個實測發現的坑:
+
+1. **preset 的 `pert_col` 預設是 `"target"`, 比賽用的是 `"target_gene"`。**
+   不覆寫不會報錯, 只會靜默算出無意義的分數。用 `official_config()`。
+2. **本機計分時預測必須帶對照列 —— 儘管提交檔嚴禁帶。**
+   `cell_eval2.io.validate_pair` 要求兩邊擾動集合完全相同。用 `attach_controls()`。
+3. **`pdex` 是必要的不是加速選項。** 沒有它 cell-eval2 退回 scanpy 算 DE,
+   官方明說「DE numbers differ between engines」—— 本機分數會與線上對不上。
+
+mock challenge 的效應要夠強 (`n_downstream` 預設 300)。太弱時評分器會 raise
+「this reference panel carries no measurable aggregate effect」—— 那是**題目不合格**,
+不是模型的問題。
+
 ## 評分
 
 `cell-eval2` 的 `vcc2026` profile，六個指標：`pds` `mse` `nmae` `fid` `reach` `jac`
