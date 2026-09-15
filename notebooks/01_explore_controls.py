@@ -17,9 +17,11 @@ import scanpy as sc
 import seaborn as sns
 
 from vcc.contracts import CELLS_PER_PERT, GeneSpace, load_target_genes
+from vcc.plotting import setup_matplotlib
 
 sc.settings.verbosity = 1
 sns.set_theme(style="ticks")
+print("中文字型:", setup_matplotlib() or "找不到, 圖表中文會是方塊")
 
 DATA = Path("data/controls")  # 或設環境變數 VCC_DATA_DIR
 gene_space = GeneSpace.official()

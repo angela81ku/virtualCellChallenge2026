@@ -224,3 +224,19 @@ def test_submission_rejects_too_dense(gene_space: GeneSpace, targets: list[str])
     dense = TOTAL_SUBMISSION_CELLS * N_GENES
     assert dense == 6_671_880_000
     assert dense / MAX_STORED_ENTRIES == pytest.approx(1.40, abs=0.01)
+
+
+# ── 繪圖設定 ────────────────────────────────────────────────
+
+
+def test_setup_matplotlib_never_raises() -> None:
+    """CI 的 Linux runner 沒有 CJK 字型 —— 要優雅退回, 不能炸掉。"""
+    from vcc.plotting import available_cjk_fonts, setup_matplotlib
+
+    chosen = setup_matplotlib()
+    assert chosen is None or isinstance(chosen, str)
+    assert chosen is None or chosen in available_cjk_fonts()
+
+    import matplotlib as mpl
+
+    assert mpl.rcParams["axes.unicode_minus"] is False
