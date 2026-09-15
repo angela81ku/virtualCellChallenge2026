@@ -108,6 +108,16 @@ tests/
 資料路徑寫在 `configs/data.yaml`，可用環境變數 `VCC_DATA_DIR` 覆寫 ——
 兩台筆電的路徑不同不影響。
 
+## 文件
+
+| 檔案 | 內容 |
+|---|---|
+| [`CLAUDE.md`](CLAUDE.md) | 專案脈絡、五條紅線、查證過的提交規格 —— **接手前先讀這份** |
+| [`docs/infra_requirements.md`](docs/infra_requirements.md) | 雲端環境需求：為什麼要 64 GB RAM、GPU 配額要先申請 |
+| [`docs/data_inventory.md`](docs/data_inventory.md) | 官方資料盤點、三個 context 的細胞系推定、六個指標 |
+| [`docs/decisions.md`](docs/decisions.md) | 每個重大決定一行，附日期與理由 |
+| [`docs/vcc2026_week1.md`](docs/vcc2026_week1.md) | 原始的第一週計畫 |
+
 ## 待辦
 
 - [x] ~~六個官方指標~~ → `docs/data_inventory.md#評分六個指標`（pds/mse/nmae/fid/reach/jac，未加權平均）

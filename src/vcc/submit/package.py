@@ -79,12 +79,22 @@ class SubmissionWriter:
         #   gzip-1  5.0 GB / 163s   gzip-4 4.3 GB / 274s
         # gzip-1 省下 12 GB 只花 2.7 分鐘; 再往上壓 CP 值就掉了。
         self._data = grp.create_dataset(
-            "data", shape=(0,), maxshape=(None,), dtype="float32",
-            chunks=(2**20,), compression="gzip", compression_opts=1,
+            "data",
+            shape=(0,),
+            maxshape=(None,),
+            dtype="float32",
+            chunks=(2**20,),
+            compression="gzip",
+            compression_opts=1,
         )
         self._indices = grp.create_dataset(
-            "indices", shape=(0,), maxshape=(None,), dtype="int32",
-            chunks=(2**20,), compression="gzip", compression_opts=1,
+            "indices",
+            shape=(0,),
+            maxshape=(None,),
+            dtype="int32",
+            chunks=(2**20,),
+            compression="gzip",
+            compression_opts=1,
         )
 
     def add(self, pred: ad.AnnData, *, context: str) -> None:
