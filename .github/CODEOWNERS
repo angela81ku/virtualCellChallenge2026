@@ -1,0 +1,6 @@
+# contracts.py 是兩人之間的介面契約 —— 改它一定要雙方 review
+/src/vcc/contracts.py    @angela81ku @yuehcode
+/tests/test_contracts.py @angela81ku @yuehcode
+
+# 基因空間凍結後不再改
+/data/reference/         @angela81ku @yuehcode
