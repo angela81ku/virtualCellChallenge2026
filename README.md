@@ -9,12 +9,40 @@ Arc Institute [Virtual Cell Challenge 2026](https://virtualcellchallenge.org/)�
 
 ## 環境
 
+用 [uv](https://docs.astral.sh/uv/)。Python 版本由 `.python-version` 決定（3.12），
+本機與 CI 完全一致；`uv.lock` 鎖死 662 個套件的精確版本。
+
 ```bash
-uv venv && source .venv/bin/activate
-uv pip install -e ".[dev]"
+uv sync --all-extras
 ```
 
-沒有 uv 就用 `python -m venv .venv && pip install -e ".[dev]"`。
+就這一行，不用手動 activate。之後所有指令都加 `uv run` 前綴：
+
+```bash
+uv run pytest tests/ -q
+uv run python scripts/00_inspect_controls.py
+```
+
+還沒裝 uv 的話（不需要 Xcode / 系統管理員權限）：
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh          # macOS / Linux
+powershell -c "irm https://astral.sh/uv/install.ps1|iex"  # Windows
+```
+
+### VS Code
+
+`Cmd/Ctrl+Shift+P` → `Python: Select Interpreter` → 選 `.venv`。
+
+**探索用 `# %%` 格式的 .py，不要用 .ipynb** —— 見 `notebooks/01_explore_controls.py`。
+每個 `# %%` 是一個 cell，可逐格執行、圖表顯示在旁邊，但檔案是純 Python，
+git diff 乾淨、兩人改同一個檔也不會 conflict。
+
+真的要用 .ipynb 的話，每台機器各跑一次讓 commit 時自動剝掉輸出：
+
+```bash
+uv run nbstripout --install
+```
 
 ## 資料
 
@@ -76,6 +104,9 @@ tests/
 ```
 
 規則: `notebooks/` 不可被 `src/` import；`data/controls/` 絕不覆寫。
+
+資料路徑寫在 `configs/data.yaml`，可用環境變數 `VCC_DATA_DIR` 覆寫 ——
+兩台筆電的路徑不同不影響。
 
 ## 待辦
 

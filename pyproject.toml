@@ -2,7 +2,7 @@
 name = "vcc"
 version = "0.1.0"
 description = "Arc Institute Virtual Cell Challenge 2026"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 dependencies = [
     "anndata>=0.10",
     "scanpy>=1.10",
@@ -16,14 +16,22 @@ dependencies = [
 # 單細胞 / 擾動分析 —— 同時是比賽需要的與業界職缺會寫的
 [project.optional-dependencies]
 sc = [
-    "pertpy>=0.9",          # 擾動分析: DE、擾動空間距離、response 分析
-    "scvi-tools>=1.1",      # 機率模型整合/批次校正 (PyTorch 底)
+    "pertpy>=1.3",          # 擾動分析: DE、擾動空間距離、response 分析
+    "scvi-tools>=1.5",      # 機率模型整合/批次校正 (PyTorch 底)
     "decoupler>=1.8",       # pathway 活性
     "pydeseq2>=0.4",        # DE
 ]
 track = ["wandb>=0.17"]
 
-dev = ["pytest>=8.0", "ruff>=0.6", "mypy>=1.10"]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6",
+    "mypy>=1.10",
+    "ipykernel>=6.29",      # VS Code 的 # %% 互動執行 / notebook
+    "nbstripout>=0.7",      # commit 時自動剝掉 notebook 輸出
+    "matplotlib>=3.8",
+    "seaborn>=0.13",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -34,12 +42,17 @@ packages = ["src/vcc"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py310"
+target-version = "py312"
 # docs/ 是散文, 裡面的程式碼片段是刻意簡化的示意, 不受 lint 管轄
 extend-exclude = ["docs/"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+# notebooks/ 是 `# %%` cell 格式: 單獨一行的運算式就是要顯示它 (B018),
+# import 也常在中途才出現 (E402)。這是 cell 工作流的慣例, 不是壞味道。
+"notebooks/*" = ["B018", "E402"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
