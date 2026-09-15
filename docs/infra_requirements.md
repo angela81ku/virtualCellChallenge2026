@@ -113,30 +113,29 @@ AWS：Service Quotas → EC2 → `Running On-Demand G and VT instances`（單位
 
 ---
 
-## 實作路徑：先能動，再求漂亮
+## 實作路徑
 
-**如果兩人都不熟 AWS 與 Terraform**，不要在六週的專案裡從零學兩個東西。
-建議這樣切：
+**決定：AWS，這週用 console 手動建。** 完整步驟見 **[`aws_setup.md`](aws_setup.md)**。
 
-### 第 1 步（本週，數小時）— 先解除封鎖
+「兩人都不熟 AWS 所以先用簡單的」這個顧慮，在想清楚之後不成立 ——
+難的是 IAM policy、VPC 設計、ECS/EKS，**那些一樣都不需要**。
+你們要的只有 1 台 EC2 + 1 顆 EBS + 1 條 SSH 規則，是一個下午的事，不是三天。
 
-用**最簡單能動的東西**把專案解除封鎖。RunPod 或任何一家，
-開一台 64 GB 的機器 + 一顆 250 GB 的 network volume，手動設定，
-把步驟記進 `scripts/cloud_setup.sh`。
+順序（細節都在 `aws_setup.md`）：
 
-目標只有一個：**這週能跑完 `vcc prep` 並送出第一次提交。**
+1. 開帳號 → **先設 billing alarm**（$100 / $300 各一個）
+2. **送兩個配額申請**（標準機型 + GPU）—— 要等，所以最先做
+3. Console 建：key pair → security group → EBS 250 GB → EC2 `r6i.2xlarge`
+4. SSH 進去跑 `bash scripts/cloud_setup.sh`
+5. 跑驗收清單，確認 `vcc prep` 不再出現 RAM 警告
 
-### 第 2 步（並行，不擋專案）— 補上 Terraform
+### Terraform 在之後，不在之前
 
-想要 IaC 那條履歷的人，**把 AWS + Terraform 當獨立的學習專案**做，
-做好了再遷移。遷移成本很低，因為 repo 已經為此準備好了：
+等機器確定能跑，再用 Terraform 重寫一遍，然後 `destroy` + `apply`
+驗證能重建出一模一樣的結果。
 
-- `uv.lock` 鎖死 662 個套件 → 任何機器 `uv sync` 都得到相同環境
-- `.python-version` 釘死 3.12
-- `configs/data.yaml` + `VCC_DATA_DIR` → 資料路徑可換
-- CI 在 ubuntu 與 windows 都跑 → 程式碼沒有綁定單一 OS
-
-**沒有 Terraform 專案也能完成；有了它是履歷加分。不要讓它擋住 11/5。**
+**對著一個已經理解的目標寫，比對著文件猜快得多**，而且過程中專案沒有被擋住。
+`scripts/cloud_setup.sh` 和 `aws_setup.md` 就是規格書。
 
 ### 履歷上算數的是什麼
 
@@ -146,6 +145,7 @@ AWS：Service Quotas → EC2 → `Running On-Demand G and VT instances`（單位
 | 「用 Terraform 管理基礎設施、Docker 保證可重現、GitHub Actions 自動化」 | **這才是** |
 
 差別是 infrastructure as code，不是用了哪一家雲。
+**沒有 Terraform 也能完成比賽；有了是履歷加分。不要讓它擋住 11/5。**
 
 ---
 

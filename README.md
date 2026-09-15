@@ -113,7 +113,8 @@ tests/
 | 檔案 | 內容 |
 |---|---|
 | [`CLAUDE.md`](CLAUDE.md) | 專案脈絡、五條紅線、查證過的提交規格 —— **接手前先讀這份** |
-| [`docs/infra_requirements.md`](docs/infra_requirements.md) | 雲端環境需求：為什麼要 64 GB RAM、GPU 配額要先申請 |
+| [`docs/aws_setup.md`](docs/aws_setup.md) | **建雲端機器的逐步操作** —— 從開帳號到跑完驗收 |
+| [`docs/infra_requirements.md`](docs/infra_requirements.md) | 為什麼要這些規格：64 GB RAM 的實測依據、各階段需求 |
 | [`docs/data_inventory.md`](docs/data_inventory.md) | 官方資料盤點、三個 context 的細胞系推定、六個指標 |
 | [`docs/decisions.md`](docs/decisions.md) | 每個重大決定一行，附日期與理由 |
 | [`docs/vcc2026_week1.md`](docs/vcc2026_week1.md) | 原始的第一週計畫 |

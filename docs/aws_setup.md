@@ -1,0 +1,264 @@
+# AWS 環境建置（第一週）
+
+> 目標：一台 64 GB RAM 的機器 + 一顆不會消失的磁碟，能跑完 `vcc prep` 並送出提交。
+>
+> **先用 console 手動建，不要先寫 Terraform。** 理由見
+> [`decisions.md`](decisions.md)（2026-09-15 那條）。
+>
+> AWS console 的畫面配置偶爾會改，所以下面用**功能名稱**描述而不是「點左上角第三個」。
+
+---
+
+## 0. 開始之前
+
+需要：信用卡、一個 email、大約兩小時。
+
+**兩個人不要各開一個帳號。** 開一個，另一人用 IAM user 登入
+（Console → IAM → Users → Create user，給 `AdministratorAccess`）。
+兩個帳號會變成兩份磁碟、兩份資料、兩張帳單。
+
+---
+
+## 1. 帳號與 billing alarm ⏱️ 20 分鐘
+
+### 1.1 開帳號
+
+[aws.amazon.com](https://aws.amazon.com) → Create an AWS Account。
+
+### 1.2 先開啟帳單提醒
+
+Console 右上角帳號名 → **Billing and Cost Management** → Billing preferences
+→ 勾選 **Receive Billing Alerts** 或 **Alert preferences**。
+
+⚠️ **這一步不做，下一步的 alarm 建不起來。**
+
+### 1.3 建兩個 alarm
+
+**區域要切到 `us-east-1`** —— 帳單指標只存在這個區域，切到別區會找不到。
+
+CloudWatch → Alarms → **Create alarm** → Select metric → **Billing**
+→ Total Estimated Charge → USD：
+
+| Alarm | 門檻 | 意思 |
+|---|---|---|
+| 第一個 | **$100** | 提醒：花得比預期快 |
+| 第二個 | **$300** | 警告：一定有東西忘了關 |
+
+Notification 選 Create new topic，填 email，**記得去收信箱按確認連結** ——
+沒確認的 SNS 訂閱不會發信，alarm 等於沒設。
+
+> 為什麼要兩個：$100 是「注意一下」，$300 是「現在就去關機器」。
+> 只設一個會變成不是太早吵就是太晚。
+
+---
+
+## 2. 送配額申請 ⏱️ 10 分鐘（然後等）
+
+**這步跟建機器無關，但要最先做，因為要等審核。**
+
+Console → **Service Quotas** → AWS services → **Amazon EC2**。
+
+### 2.1 標準機型配額（`r6i.2xlarge` 需要）
+
+搜尋 **`Running On-Demand Standard (A, C, D, H, I, M, R, T, Z) instances`**。
+
+⚠️ **新帳號的預設常常只有 5 vCPU。`r6i.2xlarge` 是 8 vCPU，會直接開不起來。**
+
+看目前的 Applied quota value，**小於 16 就按 Request increase**，申請 **16**。
+（16 = 一台 8 vCPU 還有餘裕，不用一次要太多，要太多反而容易被退。）
+
+這個通常幾小時到一天。
+
+### 2.2 GPU 配額（就算還不確定要不要用）
+
+搜尋 **`Running On-Demand G and VT instances`**，申請 **8 vCPU**（`g5.2xlarge` 的大小）。
+
+> 就算最後不用 GPU，申請的成本是零。但新帳號預設是 **0**，審核可能好幾天甚至被拒 ——
+> 十月底才發現卡住，離 11/5 截止只剩一週。
+
+**兩個都送完就可以繼續下一步，不用等。** 標準配額下來之前機器開不起來，
+但前置設定可以先做完。
+
+---
+
+## 3. Key pair ⏱️ 5 分鐘
+
+EC2 → Network & Security → **Key Pairs** → Create key pair
+
+- Name：`vcc-team`
+- Type：**ED25519**
+- Format：**.pem**
+
+瀏覽器會下載 `vcc-team.pem`，**只會下載這一次**。
+
+```bash
+mkdir -p ~/.ssh
+mv ~/Downloads/vcc-team.pem ~/.ssh/
+chmod 400 ~/.ssh/vcc-team.pem
+```
+
+`chmod 400` 不做的話 SSH 會拒絕使用這把金鑰。
+
+把這個檔案安全地給隊友（**不要用 email 或 Slack，也絕對不要進 git**）。
+
+---
+
+## 4. Security group ⏱️ 5 分鐘
+
+EC2 → Network & Security → **Security Groups** → Create security group
+
+- Name：`vcc-ssh`
+- VPC：**留預設的那個**（不要自己建 VPC）
+
+Inbound rules → Add rule：
+
+| Type | Source | 說明 |
+|---|---|---|
+| SSH (22) | **My IP** | 只開給你目前的 IP |
+
+⚠️ **不要選 `0.0.0.0/0`（Anywhere）。** 那等於把 SSH 開給全世界，
+幾分鐘內就會開始被掃描嘗試登入。
+
+> 家裡的 IP 會變（重開數據機、換咖啡廳）。連不上時回來把 My IP 重按一次即可。
+> 隊友在不同地點，就再加一條他的 IP。
+
+Outbound 留預設（全開）—— 機器要能下載套件和資料。
+
+---
+
+## 5. EBS 資料磁碟 ⏱️ 5 分鐘
+
+EC2 → Elastic Block Store → **Volumes** → Create volume
+
+| 欄位 | 值 |
+|---|---|
+| Type | **gp3** |
+| Size | **250 GiB** |
+| Availability Zone | **記下這個值**，例如 `us-east-1a` |
+| Tags | Name = `vcc-data` |
+
+⚠️ **Availability Zone 要記下來。** 下一步開 EC2 時必須選**同一個 AZ**，
+不同 AZ 的磁碟接不上機器，而且事後不能改。
+
+> 這顆是**資料磁碟**，跟機器的系統碟分開。機器可以砍掉重建，這顆留著。
+> 這就是「換機型不用搬檔案」的實作方式。
+
+---
+
+## 6. EC2 機器 ⏱️ 10 分鐘
+
+EC2 → Instances → **Launch instances**
+
+| 欄位 | 值 |
+|---|---|
+| Name | `vcc-workstation` |
+| AMI | **Ubuntu Server 24.04 LTS**（64-bit x86） |
+| Instance type | **`r6i.2xlarge`**（8 vCPU / 64 GiB） |
+| Key pair | `vcc-team` |
+| Security group | 選既有的 **`vcc-ssh`** |
+| Root volume | **60 GiB** gp3（預設 8 GiB 太小，套件和快取會塞爆） |
+| Subnet | **選在 `vcc-data` 的同一個 AZ** |
+
+⚠️ **不要**在這裡順手加第二顆磁碟 —— 那樣建出來的磁碟預設會跟著機器一起被刪。
+我們要的是獨立存在的那顆，下一步手動接。
+
+Launch。
+
+### 6.1 接上資料磁碟
+
+EC2 → Volumes → 選 `vcc-data` → Actions → **Attach volume**
+→ Instance 選 `vcc-workstation` → Device name 填 `/dev/sdf`。
+
+### 6.2 SSH 進去
+
+Instances → 選機器 → 複製 **Public IPv4 DNS**：
+
+```bash
+ssh -i ~/.ssh/vcc-team.pem ubuntu@<貼上 Public IPv4 DNS>
+```
+
+⚠️ **每次 stop/start，public IP 都會變。** 每次連線前回 console 看一次。
+（覺得煩可以配 Elastic IP，但機器停著時那個 IP 要收費，先不用。）
+
+---
+
+## 7. 機器上的設定 ⏱️ 15 分鐘
+
+repo 裡有腳本，照跑即可：
+
+```bash
+sudo apt-get update && sudo apt-get install -y git
+git clone https://github.com/angela81ku/virtualCellChallenge2026.git
+cd virtualCellChallenge2026
+bash scripts/cloud_setup.sh
+```
+
+腳本做的事：格式化並掛載資料磁碟（**只在第一次，已有檔案系統時絕不重格**）、
+寫進 `/etc/fstab` 讓重開機自動掛載、裝 `uv`、建環境、裝 `vcc-cli`。
+
+跑完照著它印出的下一步走。
+
+---
+
+## 8. 驗收 ⏱️ 30 分鐘（多數是等）
+
+```bash
+uv run pytest tests/ -q                          # 應為 58 passed
+vcc login --token-stdin                          # API key 從 portal → Account → Credentials
+vcc datasets download controls -d $VCC_DATA_DIR  # 約 631 MB
+uv run python scripts/00_inspect_controls.py     # 盤點，驗證資料完整
+uv run python scripts/30_make_submission.py      # 約 16 分鐘
+vcc prep submissions/control_sample.h5ad \
+    -g $VCC_DATA_DIR/gene_names.csv \
+    --perts $VCC_DATA_DIR/pert_counts.csv --dry-run
+```
+
+**最後一步不再出現 RAM 警告，就代表這台機器合格。**
+
+在 M1 上它會說 `may need about 22 GiB of RAM, more than the ~8 GiB on this machine`；
+在 64 GB 的機器上這段應該消失。
+
+---
+
+## 9. 日常使用
+
+### 不用的時候一定要停
+
+EC2 → Instances → Instance state → **Stop instance**
+
+- **Stop**：停止計算費用，磁碟保留，資料都在 ✅
+- **Terminate**：機器和系統碟都刪掉。`vcc-data` 是獨立的所以會留著，但**不要養成習慣**
+
+一台 `r6i.2xlarge` 忘了關一週 ≈ **$84**。停掉之後只付 EBS 的錢（250 GB 約 $20/月）。
+
+### 換機型（之後要 GPU 時）
+
+1. Stop instance
+2. Actions → Instance settings → **Change instance type** → 選 `g5.2xlarge`
+3. Start
+
+**磁碟不動、環境不動、資料不動。** 這就是這套架構的重點。
+
+---
+
+## 10. 之後：改寫成 Terraform
+
+等這台機器確定能跑，再把它用 Terraform 重寫一遍，然後 `destroy` + `apply`
+驗證能重建出一模一樣的結果。
+
+**對著一個你已經理解的目標寫，比對著文件猜快得多**，而且過程中專案沒有被擋住。
+
+`scripts/cloud_setup.sh` 和這份文件就是規格書。
+
+---
+
+## 常見卡點
+
+| 症狀 | 原因 |
+|---|---|
+| 開機時說 vCPU limit exceeded | 標準機型配額還沒下來（步驟 2.1） |
+| SSH 逾時沒反應 | IP 變了，或 security group 的 My IP 過期 |
+| `Permission denied (publickey)` | `.pem` 沒 `chmod 400`，或使用者打錯（Ubuntu AMI 是 `ubuntu` 不是 `ec2-user`） |
+| 磁碟接不上 | AZ 不一樣（步驟 5 的警告） |
+| 重開機後 `/data` 不見了 | `/etc/fstab` 沒寫（`cloud_setup.sh` 會處理） |
+| 帳單 alarm 沒發信 | SNS 訂閱的確認信沒點 |

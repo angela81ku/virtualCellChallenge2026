@@ -18,12 +18,15 @@
 | 2026-09-15 | 提交檔用串流寫 HDF5 + gzip-1，不用 `ad.concat` | 完整提交 360,000 × 18,533 未壓縮 17 GB，8 GB 機器連單一 context 都放不下。串流後峰值記憶體 0.63 GB。gzip-1 把檔案壓到 5 GB 只多花 2.7 分鐘 |
 | 2026-09-15 | **打包與上傳必須在大記憶體機器上做** | `vcc prep` 實測需要約 22 GiB RAM 且無串流模式。降低密度不是選項（要砍到 1,580 基因/cell，等於把預測弄殘）。本機負責產生 h5ad，prep/submit 上雲 |
 
-| 2026-09-15 | 雲端先用最簡單能動的方案解除封鎖，Terraform/AWS 當並行的學習專案 | 兩人都不熟 AWS 與 Terraform。六週的專案不該同時現學兩個新東西 —— 但 repo 已經為遷移準備好（uv.lock、.python-version、configs/data.yaml、雙平台 CI），之後搬家成本很低。詳見 `infra_requirements.md` |
+| 2026-09-15 | ~~雲端先用最簡單能動的方案，Terraform/AWS 之後再說~~ | **已由下一條取代**。原本的前提是「AWS 很難」 |
+| 2026-09-15 | **選 AWS，這週用 console 手動建**（`r6i.2xlarge` 64 GB + EBS 250 GB gp3） | 「AWS 很難」的前提是錯的 —— 難的是 IAM policy / VPC 設計 / ECS，那些一樣都不需要。要的只有 1 台 EC2 + 1 顆磁碟 + 1 條 SSH 規則，是一個下午的事。時間點才是關鍵：AWS 若是最終目的地，現在還有六週餘裕時搬，比十月搬好。步驟見 `aws_setup.md` |
+| 2026-09-15 | Terraform 在機器跑起來**之後**才寫，不是之前 | 對著一個已經理解的目標重寫，比對著文件猜快得多，而且過程中專案不會被擋住。`cloud_setup.sh` 與 `aws_setup.md` 就是規格書 |
+| 2026-09-15 | 提交相關的工作一律用 on-demand，不用 spot | spot 適合可重跑的資料處理。`vcc prep` 要跑十幾分鐘又吃 22 GiB，跑到一半被回收很痛 |
 
 ## 待決
 
 - [ ] 兩人各自的求職方向（comp-bio scientist vs ML engineer）→ 影響是否要投資 R/Nextflow
 - [ ] 公開訓練資料選哪幾個（注意 context B/C 是上皮系，公開 Perturb-seq 稀缺）
-- [ ] prep/submit 用哪台機器 → 規格見 `docs/infra_requirements.md`
-- [ ] **GPU 配額要現在申請**（新帳號預設 0，審核可能好幾天）
+- [ ] **AWS 兩個配額都要現在申請**：標準機型（新帳號常只有 5 vCPU，`r6i.2xlarge` 需要 8）與 GPU（預設 0）
+- [ ] 第一次提交（需要 API key，會用掉當天 2 次額度中的 1 次）
 - [ ] 要不要試 Arc 的 State（官方明載它「不足以贏得比賽」，但可當 benchmark）
