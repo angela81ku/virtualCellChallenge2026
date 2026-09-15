@@ -84,19 +84,26 @@ def _counts(rows: int, density: float = 0.30, seed: int = 0) -> sparse.csr_matri
 
 def _request(gene_space: GeneSpace, targets: list[str], n: int = 3, k: int = 5):
     sub = targets[:n]
-    basal = ad.AnnData(sparse.csr_matrix((10, N_GENES), dtype=np.float32),
-                       var=pd.DataFrame(index=list(gene_space.genes)))
-    return PredictionRequest(context="A", basal=basal, targets=sub,
-                             gene_space=gene_space,
-                             n_cells_per_target={t: k for t in sub})
+    basal = ad.AnnData(
+        sparse.csr_matrix((10, N_GENES), dtype=np.float32),
+        var=pd.DataFrame(index=list(gene_space.genes)),
+    )
+    return PredictionRequest(
+        context="A",
+        basal=basal,
+        targets=sub,
+        gene_space=gene_space,
+        n_cells_per_target={t: k for t in sub},
+    )
 
 
 def _prediction(req: PredictionRequest, k: int = 5) -> ad.AnnData:
     rows = req.n_expected_cells
-    obs = pd.DataFrame({PERT_COL: [t for t in req.targets for _ in range(k)]},
-                       index=[f"pred_{i}" for i in range(rows)])
-    return ad.AnnData(_counts(rows), obs=obs,
-                      var=pd.DataFrame(index=list(req.gene_space.genes)))
+    obs = pd.DataFrame(
+        {PERT_COL: [t for t in req.targets for _ in range(k)]},
+        index=[f"pred_{i}" for i in range(rows)],
+    )
+    return ad.AnnData(_counts(rows), obs=obs, var=pd.DataFrame(index=list(req.gene_space.genes)))
 
 
 # ── validate_prediction ─────────────────────────────────────
@@ -158,16 +165,24 @@ def test_rejects_huge_library_size(gene_space: GeneSpace, targets: list[str]) ->
 # ── validate_submission ─────────────────────────────────────
 
 
-def _submission(gene_space: GeneSpace, targets: list[str],
-                per_pert: int = CELLS_PER_PERT, density: float = 0.002) -> ad.AnnData:
+def _submission(
+    gene_space: GeneSpace,
+    targets: list[str],
+    per_pert: int = CELLS_PER_PERT,
+    density: float = 0.002,
+) -> ad.AnnData:
     """完整尺寸 360,000 × 18,533, 但密度壓很低讓測試跑得快。"""
     rows = N_PERTS * per_pert * len(VAL_CONTEXTS)
-    obs = pd.DataFrame({
-        PERT_COL: [t for _ in VAL_CONTEXTS for t in targets for _ in range(per_pert)],
-        CONTEXT_COL: [c for c in VAL_CONTEXTS for _ in targets for _ in range(per_pert)],
-    }, index=[f"c{i}" for i in range(rows)])
-    return ad.AnnData(_counts(rows, density=density), obs=obs,
-                      var=pd.DataFrame(index=list(gene_space.genes)))
+    obs = pd.DataFrame(
+        {
+            PERT_COL: [t for _ in VAL_CONTEXTS for t in targets for _ in range(per_pert)],
+            CONTEXT_COL: [c for c in VAL_CONTEXTS for _ in targets for _ in range(per_pert)],
+        },
+        index=[f"c{i}" for i in range(rows)],
+    )
+    return ad.AnnData(
+        _counts(rows, density=density), obs=obs, var=pd.DataFrame(index=list(gene_space.genes))
+    )
 
 
 @pytest.fixture(scope="module")

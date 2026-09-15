@@ -85,10 +85,13 @@ def main() -> None:
         cpm[ctx] = gsum / gsum.sum() * 1e6
         print(f"--- context {ctx} ---")
         print(f"  {n_obs} cells × {len(var)} genes, 稀疏度 {1 - nnz / (n_obs * len(var)):.3f}")
-        print(f"  var 順序 == gene_names.csv: True")
+        print("  var 順序 == gene_names.csv: True")
         print(f"  UMI/cell 中位數 {np.median(umi):.0f}")
         print(f"  {len(ntc)} 個 NTC guide, 每個 {per_ntc.min()}–{per_ntc.max()} cells")
-        print(f"  raw counts: {np.all(data == np.floor(data))}, min {data.min():.0f} max {data.max():.0f}")
+        print(
+            f"  raw counts: {np.all(data == np.floor(data))}, "
+            f"min {data.min():.0f} max {data.max():.0f}"
+        )
 
     lg = {c: np.log1p(cpm[c]) for c in CONTEXTS}
     print("\n=== context 間 pseudobulk 相關性 (log1p CPM, Pearson) ===")
@@ -106,7 +109,10 @@ def main() -> None:
     pidx = np.array([gi[t] for t in targets])
     for c in CONTEXTS:
         v = cpm[c][pidx]
-        print(f"  {c}: 中位 {np.median(v):.1f}  <1CPM {int((v < 1).sum())}  >100CPM {int((v > 100).sum())}")
+        print(
+            f"  {c}: 中位 {np.median(v):.1f}  <1CPM {int((v < 1).sum())}  "
+            f">100CPM {int((v > 100).sum())}"
+        )
     dead = [t for i, t in enumerate(targets) if all(cpm[c][pidx[i]] < 1 for c in CONTEXTS)]
     print(f"  三個 context 都 <1 CPM 的 target: {len(dead)} 個 {dead}")
 

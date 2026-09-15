@@ -37,11 +37,11 @@ VAL_CONTEXTS = ("A", "B", "C")
 TEST_CONTEXTS = ("D", "E", "F")
 
 # 提交檔 = 300 擾動 × 400 cells × 3 contexts。**不含對照細胞**。
-CELLS_PER_CONTEXT = N_PERTS * CELLS_PER_PERT          # 120,000
-TOTAL_SUBMISSION_CELLS = CELLS_PER_CONTEXT * 3        # 360,000
+CELLS_PER_CONTEXT = N_PERTS * CELLS_PER_PERT  # 120,000
+TOTAL_SUBMISSION_CELLS = CELLS_PER_CONTEXT * 3  # 360,000
 
 # .X 的 stored entries 上限 (不是檔案大小上限; explicit zero 也算)
-MAX_STORED_ENTRIES = 4_750_000_000                    # 約 13,194 / cell
+MAX_STORED_ENTRIES = 4_750_000_000  # 約 13,194 / cell
 # 單一細胞跨所有基因的 count 總和上限
 MAX_COUNTS_PER_CELL = 1_000_000
 
@@ -75,7 +75,7 @@ class GeneSpace:
     genes: tuple[str, ...]
 
     @classmethod
-    def official(cls, path: Path = GENE_NAMES_CSV) -> "GeneSpace":
+    def official(cls, path: Path = GENE_NAMES_CSV) -> GeneSpace:
         with path.open() as fh:
             rows = list(csv.reader(fh))
         assert rows[0] == ["gene_name"], f"非預期的標頭: {rows[0]}"
@@ -112,9 +112,9 @@ def load_target_genes(path: Path = PERT_LIST_CSV) -> list[str]:
 
 @dataclass
 class PredictionRequest:
-    context: str                       # "A"/"B"/"C", 最終測試是 "D"/"E"/"F"
-    basal: ad.AnnData                  # non-targeting 對照細胞 (只是輸入, 不可放進提交檔)
-    targets: list[str]                 # 300 個要預測的 knockdown 基因
+    context: str  # "A"/"B"/"C", 最終測試是 "D"/"E"/"F"
+    basal: ad.AnnData  # non-targeting 對照細胞 (只是輸入, 不可放進提交檔)
+    targets: list[str]  # 300 個要預測的 knockdown 基因
     gene_space: GeneSpace
     n_cells_per_target: dict[str, int] = field(default_factory=dict)
 
@@ -188,9 +188,7 @@ def validate_prediction(pred: ad.AnnData, request: PredictionRequest) -> None:
     assert PERT_COL in pred.obs, f"缺少 obs['{PERT_COL}']"
 
     got = pred.obs[PERT_COL].astype(str)
-    assert CONTROL_LABEL not in set(got), (
-        f"提交檔不可含 {CONTROL_LABEL} 列 —— 對照細胞只是模型輸入"
-    )
+    assert CONTROL_LABEL not in set(got), f"提交檔不可含 {CONTROL_LABEL} 列 —— 對照細胞只是模型輸入"
     assert set(got) == set(request.targets), "擾動清單不符 —— 多一個少一個都會被退回"
     counts = got.value_counts().to_dict()
     for target, expected in request.n_cells_per_target.items():

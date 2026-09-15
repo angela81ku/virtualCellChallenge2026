@@ -35,6 +35,8 @@ packages = ["src/vcc"]
 [tool.ruff]
 line-length = 100
 target-version = "py310"
+# docs/ 是散文, 裡面的程式碼片段是刻意簡化的示意, 不受 lint 管轄
+extend-exclude = ["docs/"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
