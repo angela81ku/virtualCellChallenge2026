@@ -23,10 +23,13 @@
 | 2026-09-15 | Terraform 在機器跑起來**之後**才寫，不是之前 | 對著一個已經理解的目標重寫，比對著文件猜快得多，而且過程中專案不會被擋住。`cloud_setup.sh` 與 `aws_setup.md` 就是規格書 |
 | 2026-09-15 | 提交相關的工作一律用 on-demand，不用 spot | spot 適合可重跑的資料處理。`vcc prep` 要跑十幾分鐘又吃 22 GiB，跑到一半被回收很痛 |
 
+| 2026-09-15 | AWS 帳號選 **Paid** 方案而非 Free | 兩邊都給 $200 credits。Free 沒有「access to all services」（`r6i` / `g5` 很可能不在其中，`t` 系列沒有 64 GB 選項），而且跨過 credit 門檻會停止服務甚至自動關帳號 —— 11/5 前被鎖是無法挽回的 |
+| 2026-09-15 | 帳單提醒用 **AWS Budgets** 而非 CloudWatch billing alarm | Budgets 不需要先開啟 billing preferences、不綁區域，而且能對**預測金額**示警（花掉之前就提醒） |
+
 ## 待決
 
 - [ ] 兩人各自的求職方向（comp-bio scientist vs ML engineer）→ 影響是否要投資 R/Nextflow
 - [ ] 公開訓練資料選哪幾個（注意 context B/C 是上皮系，公開 Perturb-seq 稀缺）
-- [ ] **AWS 兩個配額都要現在申請**：標準機型（新帳號常只有 5 vCPU，`r6i.2xlarge` 需要 8）與 GPU（預設 0）
+- [x] ~~AWS 兩個配額申請~~ 2026-09-15 送出，Standard→16、G and VT→8，等審核
 - [ ] 第一次提交（需要 API key，會用掉當天 2 次額度中的 1 次）
 - [ ] 要不要試 Arc 的 State（官方明載它「不足以贏得比賽」，但可當 benchmark）

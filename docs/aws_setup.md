@@ -25,38 +25,51 @@
 
 [aws.amazon.com](https://aws.amazon.com) → Create an AWS Account。
 
-### 1.2 先開啟帳單提醒
+**方案選 Paid，不要選 Free。** 兩邊都給 $200 credits，差別在 Free 方案
+「Access to all AWS services and features」是 ✗ —— `r6i`（記憶體最佳化）與
+`g5`（GPU）很可能不在它的 select services 裡，而 `t` 系列沒有 64 GB 的選項。
+而且六週預估 $150–250 本來就會超過 $200 credits，Free 方案跨過門檻會停止服務
+**甚至自動關閉帳號**。11 月 3 日跑最後一次提交時被鎖是無法挽回的。
 
-Console 右上角帳號名 → **Billing and Cost Management** → Billing preferences
-→ 勾選 **Receive Billing Alerts** 或 **Alert preferences**。
+選 Paid 不代表多花錢 —— credits 照拿，實際自付大概 $0–50。
+成本控制靠的是下一步的預算提醒，不是方案。
 
-⚠️ **這一步不做，下一步的 alarm 建不起來。**
+### 1.2 建預算與提醒
 
-### 1.3 建兩個 alarm
+左側 **Budgets and Planning → Budgets** → Create budget。
 
-**區域要切到 `us-east-1`** —— 帳單指標只存在這個區域，切到別區會找不到。
+> 不要用 CloudWatch billing alarm（舊做法）。AWS Budgets 不需要先去
+> Billing preferences 開啟什麼、不用管區域，而且能對**預測金額**示警 ——
+> 在真的花掉之前就提醒。
 
-CloudWatch → Alarms → **Create alarm** → Select metric → **Billing**
-→ Total Estimated Charge → USD：
+| 欄位 | 值 |
+|---|---|
+| Budget type | **Cost budget** |
+| Period | Monthly |
+| Budget amount | **300** USD |
 
-| Alarm | 門檻 | 意思 |
+在 **Alert thresholds** 加兩條（同一個 budget 可以設多個門檻，不用建兩個）：
+
+| 條件 | 等於 | 意思 |
 |---|---|---|
-| 第一個 | **$100** | 提醒：花得比預期快 |
-| 第二個 | **$300** | 警告：一定有東西忘了關 |
+| Actual cost > **33%** | $100 | 注意：花得比預期快 |
+| Actual cost > **100%** | $300 | 警告：現在就去關機器 |
 
-Notification 選 Create new topic，填 email，**記得去收信箱按確認連結** ——
-沒確認的 SNS 訂閱不會發信，alarm 等於沒設。
+有興趣再加第三條 `Forecasted cost > 100%` —— 照目前速度**將會**超過時就提醒，
+比事後才知道有用。
 
-> 為什麼要兩個：$100 是「注意一下」，$300 是「現在就去關機器」。
-> 只設一個會變成不是太早吵就是太晚。
-
----
+⚠️ **記得去收信箱點確認連結** —— 沒確認的訂閱不會發信，等於沒設。
 
 ## 2. 送配額申請 ⏱️ 10 分鐘（然後等）
 
 **這步跟建機器無關，但要最先做，因為要等審核。**
 
-Console → **Service Quotas** → AWS services → **Amazon EC2**。
+最上方搜尋框打 `Service Quotas` → 左側 **AWS services** → 搜尋 `EC2`
+→ **Amazon Elastic Compute Cloud (Amazon EC2)**。
+
+⚠️ **EC2 配額是分區域的。** Billing 頁面右上角顯示的是 `Global`，但進到
+Service Quotas 之後**要先把區域切到 `us-east-1`（N. Virginia）再送申請** ——
+在別的區域申請，到 `us-east-1` 開機器時一樣會被擋。之後建 EBS、開 EC2 也都要同一區。
 
 ### 2.1 標準機型配額（`r6i.2xlarge` 需要）
 
@@ -67,7 +80,7 @@ Console → **Service Quotas** → AWS services → **Amazon EC2**。
 看目前的 Applied quota value，**小於 16 就按 Request increase**，申請 **16**。
 （16 = 一台 8 vCPU 還有餘裕，不用一次要太多，要太多反而容易被退。）
 
-這個通常幾小時到一天。
+這個通常幾小時到一天，核准會寄 email，不用一直盯著。
 
 ### 2.2 GPU 配額（就算還不確定要不要用）
 
@@ -75,6 +88,10 @@ Console → **Service Quotas** → AWS services → **Amazon EC2**。
 
 > 就算最後不用 GPU，申請的成本是零。但新帳號預設是 **0**，審核可能好幾天甚至被拒 ——
 > 十月底才發現卡住，離 11/5 截止只剩一週。
+>
+> **從 0 開始申請 GPU 有時會被退或要求說明用途。** 被退的話直接在那個 support case
+> 回覆，說明是單細胞擾動預測的機器學習研究（Arc Institute Virtual Cell Challenge），
+> 通常就會過。記得把 case 編號留著。
 
 **兩個都送完就可以繼續下一步，不用等。** 標準配額下來之前機器開不起來，
 但前置設定可以先做完。
@@ -261,4 +278,5 @@ EC2 → Instances → Instance state → **Stop instance**
 | `Permission denied (publickey)` | `.pem` 沒 `chmod 400`，或使用者打錯（Ubuntu AMI 是 `ubuntu` 不是 `ec2-user`） |
 | 磁碟接不上 | AZ 不一樣（步驟 5 的警告） |
 | 重開機後 `/data` 不見了 | `/etc/fstab` 沒寫（`cloud_setup.sh` 會處理） |
-| 帳單 alarm 沒發信 | SNS 訂閱的確認信沒點 |
+| 預算提醒沒發信 | 確認信沒點 |
+| 配額申請了還是開不起來 | 申請時的區域跟開機器的區域不同（步驟 2 的警告） |
