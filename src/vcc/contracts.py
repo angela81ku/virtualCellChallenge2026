@@ -40,6 +40,9 @@ TEST_CONTEXTS = ("D", "E", "F")
 CELLS_PER_CONTEXT = N_PERTS * CELLS_PER_PERT  # 120,000
 TOTAL_SUBMISSION_CELLS = CELLS_PER_CONTEXT * 3  # 360,000
 
+# 提交檔總細胞數上限。2026 的 panel 剛好 360,000, 所以只有多塞細胞才會撞到。
+MAX_SUBMISSION_CELLS = 400_000
+
 # .X 的 stored entries 上限 (不是檔案大小上限; explicit zero 也算)
 MAX_STORED_ENTRIES = 4_750_000_000  # 約 13,194 / cell
 # 單一細胞跨所有基因的 count 總和上限

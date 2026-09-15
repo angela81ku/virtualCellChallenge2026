@@ -31,14 +31,33 @@ Arc Institute [Virtual Cell Challenge 2026](https://virtualcellchallenge.org/)�
 - `obs["context"]`：A/B/C（最終階段 D/E/F）
 - stored entries ≤ 4,750,000,000（約 13,194/cell）；explicit zero 也算
 - 單顆細胞 count 總和 ≤ 1,000,000
+- **總細胞數 ≤ 400,000**（panel 剛好 360,000）
+- 產生提交檔用 `scripts/30_make_submission.py`。**必須串流寫檔** ——
+  未壓縮約 17 GB，8 GB 的機器放不進記憶體。實測 gzip-1 降到 5 GB 只多花 2.7 分鐘
 
-工具是 **`vcc` CLI**（不是去年的 cell-eval）：
+### 最貴的錯誤：把 context 標籤弄反
+
+官方 CLI 指南的原話 —— 標籤決定這顆細胞跟哪一份 held-out 資料比對，弄反了
+「每個指標都會退化到接近隨機，**看起來像模型很弱而不是有 bug**」，而且
+`vcc prep` 檢查得出三個 context 都在、卻**檢查不出 A 和 B 被交換**。
+
+→ context 一律用 `submit.package.context_label(control)` 從對照檔讀出來，
+絕不自己打字串。最終階段是 D/E/F，不要把 A/B/C 帶過去。
+
+### CLI
+
+套件名是 **`vcc-cli`**（PyPI 上的 `vcc` 是 Varnish Custom Counters，裝錯會很麻煩）：
 
 ```bash
-vcc prep prediction.h5ad -g gene_names.csv --perts pert_counts.csv -o prediction.vcc
-vcc submit prediction.vcc -m "model v3" --wait
-vcc skill install     # 裝給 coding agent 的官方 skill，升級 CLI 後要重跑
+uv tool install vcc-cli          # 指令仍叫 vcc
+vcc login --token-stdin          # API key 從 portal → Account → Credentials
+vcc prep pred.h5ad -g data/controls/gene_names.csv \
+    --perts data/controls/pert_counts.csv --dry-run    # 只驗證不寫檔
+vcc submit pred.vcc -m "model v3" --wait
 ```
+
+`prep` 的 `-p` 是 `--pert-col`（欄位名），**不是** `--perts`（擾動清單）—— 這兩個很容易混。
+基因順序 prep 會自動修正，但其餘不合規一律擋下。
 
 ## 本機評分 (`src/vcc/eval/harness.py`)
 

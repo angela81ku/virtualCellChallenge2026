@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""產生一份完整提交檔 (三個 context, 360,000 × 18,533)。
+
+    uv run python scripts/30_make_submission.py --model control_sample
+    uv run python scripts/30_make_submission.py --model mean --contexts A
+
+產出 submissions/<model>.h5ad, 接著用官方 CLI 打包與檢查:
+
+    vcc prep submissions/<model>.h5ad -g data/controls/gene_names.csv \
+        --perts data/controls/pert_counts.csv --dry-run
+
+記憶體: 逐 context 產生、逐塊寫檔, 峰值約一個 context 的 basal (~2 GB),
+不是整份提交的 17 GB。
+"""
+
+from __future__ import annotations
+
+import argparse
+import time
+from pathlib import Path
+
+import scanpy as sc
+
+from vcc.contracts import (
+    CELLS_PER_PERT,
+    VAL_CONTEXTS,
+    GeneSpace,
+    PredictionRequest,
+    load_target_genes,
+    validate_prediction,
+)
+from vcc.models.baselines import ControlSampleModel, MeanBaseline
+from vcc.submit.package import SubmissionWriter, check_caps, context_label
+
+MODELS = {"control_sample": ControlSampleModel, "mean": MeanBaseline}
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--model", choices=sorted(MODELS), default="control_sample")
+    ap.add_argument("--data-dir", type=Path, default=Path("data/controls"))
+    ap.add_argument("--out-dir", type=Path, default=Path("submissions"))
+    ap.add_argument("--contexts", default=",".join(VAL_CONTEXTS))
+    ap.add_argument("--cells-per-pert", type=int, default=CELLS_PER_PERT)
+    ap.add_argument("--seed", type=int, default=0)
+    args = ap.parse_args()
+
+    contexts = [c.strip() for c in args.contexts.split(",") if c.strip()]
+    gene_space = GeneSpace.official()
+    targets = load_target_genes()
+    model = MODELS[args.model](seed=args.seed)
+
+    out = args.out_dir / f"{args.model}.h5ad"
+    print(
+        f"模型 {model.name} | contexts {contexts} | {len(targets)} targets "
+        f"× {args.cells_per_pert} cells"
+    )
+
+    started = time.time()
+    with SubmissionWriter(out, gene_space) as writer:
+        for name in contexts:
+            t = time.time()
+            basal = sc.read_h5ad(args.data_dir / f"context_{name}.h5ad")
+
+            # context 標籤從對照檔讀, 不自己打字串 —— 標籤弄反是這裡最貴的錯誤,
+            # 而且分數不會告訴你搞錯了
+            label = context_label(basal)
+            if label != name:
+                raise ValueError(f"context_{name}.h5ad 的標籤是 {label!r}")
+
+            request = PredictionRequest(
+                context=label,
+                basal=basal,
+                targets=targets,
+                gene_space=gene_space,
+                n_cells_per_target={t_: args.cells_per_pert for t_ in targets},
+            )
+            pred = model.predict(request)
+            validate_prediction(pred, request)
+            writer.add(pred, context=label)
+            print(f"  {label}: {pred.n_obs:,} cells  {time.time() - t:.0f}s")
+            del basal, pred
+
+    stats = writer.stats
+    print(f"\n{out}  {stats['file_mb']:,.0f} MB  ({time.time() - started:.0f}s)")
+    print(f"  細胞數        {stats['n_obs']:,.0f}  (上限 400,000)")
+    print(f"  stored entries {stats['stored_entries']:,.0f}  (上限 4,750,000,000)")
+    print(f"  每顆細胞       {stats['per_cell']:,.0f}  (約 13,200 為上限)")
+    print(f"  最大 library   {stats['max_library_size']:,.0f}  (上限 1,000,000)")
+
+    problems = check_caps(stats)
+    if problems:
+        print("\n✗ 超過官方上限:")
+        for p in problems:
+            print(f"    {p}")
+        return 1
+    print("\n✓ 全部在上限內。下一步:")
+    print(
+        f"    vcc prep {out} -g {args.data_dir}/gene_names.csv "
+        f"--perts {args.data_dir}/pert_counts.csv --dry-run"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

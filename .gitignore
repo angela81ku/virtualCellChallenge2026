@@ -31,3 +31,6 @@ venv/
 
 # 報告產生物 —— HTML 內嵌 base64 圖片會很大, 用 `make report` 重新產生
 reports/
+
+# 提交檔 —— 每份數 GB
+submissions/
