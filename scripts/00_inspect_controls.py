@@ -63,10 +63,14 @@ def main() -> None:
     print(f"manifest: {manifest['n_genes']} genes, {manifest['n_constructs']} perturbations")
     print(f"gene_names.csv: {len(genes)}   pert_counts.csv: {len(targets)}")
     print(f"targets 落在基因空間內: {sum(t in gi for t in targets)}/{len(targets)}")
-    total = manifest["n_constructs"] * manifest["cells_per_pert"]
-    ctrl = manifest["per_context"]["A"]["control_cells"]
-    print(f"提交規格/context: {total} 擾動細胞 + {ctrl} 對照 = {total + ctrl} 列 × {len(genes)} 欄")
-    print(f"  稠密 float32 = {(total + ctrl) * len(genes) * 4 / 1e9:.1f} GB —— 必須保持稀疏\n")
+    per_ctx = manifest["n_constructs"] * manifest["cells_per_pert"]
+    total = per_ctx * len(CONTEXTS)
+    print(
+        f"提交規格: {per_ctx:,} 列/context × {len(CONTEXTS)} contexts "
+        f"= {total:,} 列 × {len(genes)} 欄"
+    )
+    print("  **不含對照細胞** —— 含 non-targeting 列會被整份退回")
+    print(f"  稠密 float32 = {total * len(genes) * 4 / 1e9:.1f} GB —— 必須保持稀疏\n")
 
     cpm = {}
     for ctx in CONTEXTS:
