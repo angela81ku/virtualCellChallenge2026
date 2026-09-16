@@ -145,6 +145,18 @@ def main() -> int:
         default=[1.0],
         help="delta 的縮放係數, 可給多個做掃描",
     )
+    ap.add_argument(
+        "--confidence-source",
+        type=Path,
+        help="第二條細胞株的 pseudo-bulk, 用來算逐基因轉移信心",
+    )
+    ap.add_argument(
+        "--confidence-power",
+        type=float,
+        nargs="+",
+        default=[1.0],
+        help="信心權重的銳利度, 可給多個做掃描",
+    )
     args = ap.parse_args()
 
     gene_space = GeneSpace.official()
