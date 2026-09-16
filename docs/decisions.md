@@ -33,6 +33,9 @@
 | 2026-09-16 | **不提交 `MeanBaseline`** | 外部公開分析顯示「對所有擾動預測同一平均反應」得 **-0.81**，比我們現在的 -0.31 更差。原因：DE 統計檢定需要細胞間變異，細胞太像會讓三個 DE 指標一起垮。省下一次額度 |
 | 2026-09-16 | 公開資料集規劃**多個來源**，不只 Replogle | 同一份分析：單一 cell line 查表 → rank 167；六個螢幕加權平均 → rank 45。資料集數量是主要槓桿 |
 
+| 2026-09-16 | **下載 Replogle K562 genome-wide，不要下載 essential 子集** | 實測重疊率：genome-wide **214/300（71%）**，essential 面板 **0/300**。Arc 顯然刻意避開了 essential 基因。這推翻了先前「essential 小 6 倍又效應強、不需要 genome-wide」的判斷 —— 那會浪費 11 GB 下載而且完全無用。詳見 `datasets.md` |
+| 2026-09-16 | 重疊率用 Harmonizome API 查，不下載原始資料 | 只需要基因清單就能回答「值不值得下載」。幾十 KB 的 JSON 取代 30–50 GB 的下載決策風險 |
+
 ## 待決
 
 - [ ] 兩人各自的求職方向（comp-bio scientist vs ML engineer）→ 影響是否要投資 R/Nextflow
@@ -41,5 +44,7 @@
 - [x] ~~第一次提交~~ 2026-09-16 完成，Overall -0.3143、Rank 884，見 `results.md`
 - [ ] **第二週主攻 `pds`** —— delta 查表模型（會連帶改善 reach / nmae / fid）
 - [ ] 盤點可用的公開 Perturb-seq 來源（目標 ≥3 個，不只 Replogle）
-- [ ] 算 300 個 target 與各資料集的重疊率 —— 這決定查表可行性
+- [x] ~~算 Replogle 的重疊率~~ genome-wide 71%、essential 0%，見 `datasets.md`
+- [ ] 算其餘候選資料集的重疊率（`datlinger_2017` Jurkat 等）
+- [ ] 評估 Harmonizome 的 signature 能否直接當 delta 表（省下 30–50 GB 下載）
 - [ ] 要不要試 Arc 的 State（官方明載它「不足以贏得比賽」，但可當 benchmark）

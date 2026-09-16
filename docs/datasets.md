@@ -1,0 +1,75 @@
+# 公開 Perturb-seq 資料集盤點
+
+> 2026-09-16。目的是回答一個問題：**我們要預測的 300 個 target，
+> 在哪些公開資料裡被量過？**
+
+## 結論先講
+
+| 資料集 | 擾動基因數 | 與 300 個 target 的重疊 |
+|---|---|---|
+| Replogle **K562 genome-wide** | ~6,800（論文寫 ~9,866） | **214 / 300（71%）** ✅ |
+| Replogle K562 **essential** | 1,907 | **0 / 300（0%）** ❌ |
+| Replogle RPE1 **essential** | 2,021 | **0 / 300（0%）** ❌ |
+
+**Arc 顯然刻意避開了 essential 面板。** 雙向檢查都是 0 ——
+我們的 target 沒有一個在裡面，Replogle essential 的基因也沒有一個在我們的清單裡。
+
+這很合理：如果 target 都落在最常用的公開資料集裡，這個比賽就退化成查表了。
+
+> Harmonizome 顯示 genome-wide 有 6,793 個基因，論文寫 ~9,866 ——
+> 它可能過濾掉了不顯著的 signature。所以**真實重疊率只會 ≥ 71%**。
+
+### 對下載計畫的影響
+
+- ❌ **不要下載 essential 子集**（K562 + RPE1 約 11 GB）—— 對查表完全無用
+- ✅ **要下載 K562 genome-wide**（30–50 GB）—— 250 GB 的 EBS 放得下
+
+這推翻了 `infra_requirements.md` 早期「不需要 genome-wide」的說法。
+
+## 怎麼查的
+
+不用下載原始資料。Harmonizome 有處理好的 perturbation signature，
+每個 gene set 的名稱格式是 `<id>_<GENE>_<guides>`：
+
+```bash
+curl -s "https://maayanlab.cloud/Harmonizome/api/1.0/dataset/<dataset-name>" \
+  | python3 -c "import json,sys; ..."
+```
+
+Signature 本身（每個 knockdown 的 logFC 向量）也在 Harmonizome 上，
+**那正是 delta 查表需要的東西** —— 值得評估能否直接用，省下 30–50 GB 的下載。
+
+## 候選資料集（`pertpy` 有內建載入器）
+
+`pertpy.data` 共 56 個載入器。與本比賽相關的（人類、基因擾動）：
+
+| 載入器 | 細胞株 | 機制 | 備註 |
+|---|---|---|---|
+| `replogle_2022_k562_gwps` | K562 | **CRISPRi** | **主力**，71% 重疊 |
+| `replogle_2022_k562_essential` | K562 | CRISPRi | 0% 重疊，跳過 |
+| `replogle_2022_rpe1` | RPE1 | CRISPRi | 0% 重疊，跳過 |
+| `datlinger_2017` | **Jurkat** | CRISPR KO | context A 很可能就是 Jurkat |
+| `shifrut_2018` | CD8 T cells | CRISPR KO | 同為 T 細胞系 |
+| `frangieh_2021` | 黑色素瘤 | Perturb-CITE-seq | 750 個擾動 |
+| `papalexi_2021` | THP-1 | ECCITE-seq | 髓系 |
+| `tian_2021_crispri` | 神經元 | CRISPRi | 374 gRNA |
+| `norman_2019` | K562 | CRISPRa | 機制相反，但有雙擾動 |
+| `adamson_2016_*` | K562 | CRISPRi | UPR 相關，規模小 |
+| `dixit_2016` | K562 | CRISPR KO | 早期資料，規模小 |
+
+另有 2025 VCC 的 H1 hESC 資料集（官方明說可用）。
+
+## 待辦
+
+- [ ] 對上表每個候選算 300 個 target 的重疊率（同樣用 Harmonizome 或 metadata，不必下載）
+- [ ] 評估 Harmonizome 的 signature 能否直接當 delta 表用（可省下 30–50 GB 下載）
+- [ ] 確認 context A 是否真的是 Jurkat —— 若是，`datlinger_2017` 的價值會很高
+- [ ] 剩下的 86 個沒被 genome-wide 涵蓋的 target 要怎麼處理（pathway / 網路泛化）
+
+## 為什麼要多個資料集
+
+外部分析（見 `results.md`）顯示：單一 cell line 查表 → rank 167，
+六個螢幕加權平均 → rank 45。**資料集數量是主要槓桿**，不是模型複雜度。
+
+而且跨細胞類型的效應一致性只有 0.016–0.037 —— 單靠 K562 轉到 A/B/C
+的訊號很弱，需要多個來源互相補強。

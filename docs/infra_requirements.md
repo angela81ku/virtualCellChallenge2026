@@ -67,10 +67,14 @@ on this machine. `vcc prep` may be killed by the OS with no error message.
 | 第 5–7 週（也許） | fine-tune Arc 的 State | 64 GB | 500 GB | **24–48 GB VRAM** |
 | 10/22–11/5 | 最終衝刺，每天最多 2 次提交 | 64 GB | 500 GB | 視上面而定 |
 
-公開資料的量：Replogle 的 essential 子集（K562 ~310k cells、RPE1 ~247k）
-加上 Jurkat / HepG2 / 去年 VCC 的 H1 hESC，約 **80–100 萬顆細胞、20 GB**。
-**不需要** Replogle 完整的 genome-wide K562（~200 萬顆、30–50 GB）——
-對 zero-shot 跨 context 的邊際效益低，記憶體需求卻翻三倍。
+公開資料的量（**2026-09-16 修正**）：
+
+原本寫「用 essential 子集就好，不需要 genome-wide」—— **那是錯的**。
+實測重疊率：Replogle **genome-wide 214/300（71%）**，
+**essential 面板 0/300**（Arc 刻意避開了 essential 基因）。
+
+→ 需要 **K562 genome-wide，約 200 萬顆細胞、30–50 GB**。250 GB 的磁碟放得下，
+但別再加其他大型資料集時忘了算空間。詳見 [`datasets.md`](datasets.md)。
 
 ---
 
