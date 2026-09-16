@@ -30,10 +30,16 @@ from vcc.contracts import (
     load_target_genes,
     validate_prediction,
 )
+from vcc.data.delta_table import build_delta_table
 from vcc.models.baselines import ControlSampleModel, MeanBaseline
+from vcc.models.delta_lookup import DeltaLookupModel
 from vcc.submit.package import SubmissionWriter, check_caps, context_label
 
-MODELS = {"control_sample": ControlSampleModel, "mean": MeanBaseline}
+MODELS = {
+    "control_sample": ControlSampleModel,
+    "mean": MeanBaseline,
+    "delta_lookup": DeltaLookupModel,
+}
 
 # 這支要跑十幾分鐘。非 tty 時 Python 會緩衝 stdout, 進度全部卡在緩衝區裡,
 # 分不出是還在跑還是卡死了。
@@ -48,12 +54,32 @@ def main() -> int:
     ap.add_argument("--contexts", default=",".join(VAL_CONTEXTS))
     ap.add_argument("--cells-per-pert", type=int, default=CELLS_PER_PERT)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument(
+        "--delta-source",
+        type=Path,
+        help="delta_lookup 用的 pseudo-bulk（例如 Replogle K562 gwps）",
+    )
+    ap.add_argument("--shrinkage", type=float, default=1.0)
     args = ap.parse_args()
 
     contexts = [c.strip() for c in args.contexts.split(",") if c.strip()]
     gene_space = GeneSpace.official()
     targets = load_target_genes()
-    model = MODELS[args.model](seed=args.seed)
+    if args.model == "delta_lookup":
+        if args.delta_source is None:
+            raise SystemExit("delta_lookup 需要 --delta-source 指向 pseudo-bulk 檔案")
+        print(f"建 delta 查表: {args.delta_source}")
+        table = build_delta_table(args.delta_source, gene_space)
+        cov = table.coverage(targets)
+        print(
+            f"  {len(table):,} 個擾動 | target 覆蓋 {cov['targets_covered']}/{cov['targets_total']}"
+            f" ({cov['target_fraction']:.0%}) | 基因覆蓋 {cov['genes_covered']:,}"
+            f"/{cov['genes_total']:,} ({cov['gene_fraction']:.0%})"
+        )
+        model = DeltaLookupModel(table, shrinkage=args.shrinkage, seed=args.seed)
+    else:
+        model = MODELS[args.model](seed=args.seed)
+    model.fit([])
 
     out = args.out_dir / f"{args.model}.h5ad"
     print(
