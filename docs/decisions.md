@@ -26,10 +26,13 @@
 | 2026-09-15 | AWS 帳號選 **Paid** 方案而非 Free | 兩邊都給 $200 credits。Free 沒有「access to all services」（`r6i` / `g5` 很可能不在其中，`t` 系列沒有 64 GB 選項），而且跨過 credit 門檻會停止服務甚至自動關帳號 —— 11/5 前被鎖是無法挽回的 |
 | 2026-09-15 | 帳單提醒用 **AWS Budgets** 而非 CloudWatch billing alarm | Budgets 不需要先開啟 billing preferences、不綁區域，而且能對**預測金額**示警（花掉之前就提醒） |
 
+| 2026-09-16 | 整條管線改在 EC2 上跑，Mac 只當編輯器 | 實測 `vcc prep` 峰值 17.7 GiB，Mac 可用約 5 GiB。而且 EC2 上產生提交檔 4:24 vs Mac 15:53、下載 631 MB 只要 4 秒。5 GB 的 h5ad 不必在兩邊搬 |
+| 2026-09-16 | 機器用 deploy key（唯讀）拉 repo，不放可寫憑證 | 機器只需要拉程式碼下來跑。萬一被入侵，攻擊者改不了 repo。人要推就從自己筆電推 |
+
 ## 待決
 
 - [ ] 兩人各自的求職方向（comp-bio scientist vs ML engineer）→ 影響是否要投資 R/Nextflow
 - [ ] 公開訓練資料選哪幾個（注意 context B/C 是上皮系，公開 Perturb-seq 稀缺）
 - [x] ~~AWS 兩個配額申請~~ 2026-09-15 送出，Standard→16、G and VT→8，等審核
-- [ ] 第一次提交（需要 API key，會用掉當天 2 次額度中的 1 次）
+- [ ] **第一次提交** —— `.vcc` 已就緒在 `/data/submissions/`，等決定送出時機（會用掉當天 2 次額度中的 1 次，且會公開到排行榜）
 - [ ] 要不要試 Arc 的 State（官方明載它「不足以贏得比賽」，但可當 benchmark）

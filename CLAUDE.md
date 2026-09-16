@@ -35,7 +35,7 @@ Arc Institute [Virtual Cell Challenge 2026](https://virtualcellchallenge.org/)�
 - 產生提交檔用 `scripts/30_make_submission.py`。**必須串流寫檔** ——
   未壓縮約 17 GB，8 GB 的機器放不進記憶體。實測 gzip-1 降到 5 GB 只多花 2.7 分鐘
 
-### ⚠️ 打包提交檔需要 ≥ 32 GB RAM，這台 Mac 做不到
+### ⚠️ 打包提交檔需要大記憶體機器（實測峰值 17.7 GiB）
 
 2026-09-15 實測。產生 h5ad 沒問題（串流寫檔，峰值 0.63 GB），
 `vcc prep --dry-run` 也全數通過。但 prep 真的要寫出 `.vcc` 時：
@@ -50,8 +50,21 @@ Arc Institute [Virtual Cell Challenge 2026](https://virtualcellchallenge.org/)�
 約 1,580 —— 那不是建模選擇，是把預測弄殘（看起來會像定序深度只有三分之一）。
 官方的密度上限是 13,200/cell，等於 Arc 預期提交檔就是這麼密。
 
-→ **產生 h5ad 在本機做，`vcc prep` 與 `vcc submit` 搬到大記憶體機器**
-（Kaggle 30 GB 勉強、RunPod CPU pod 64 GB 安全）。這條路要在 10/22 之前先走通。
+**2026-09-16 在 AWS `r6i.2xlarge`（61 GB RAM）上實測成功：**
+
+| | dry-run | 真的打包 |
+|---|---|---|
+| 峰值 RSS | 17.7 GiB | **17.7 GiB** |
+| 耗時 | 1:16 | **2:46** |
+| 產出 | — | `.vcc` 3.1 GB |
+
+官方警告估 22 GiB，實際 17.7 GiB —— **仍是 Mac 可用量（約 5 GiB）的 3.5 倍**。
+
+整條管線在 EC2 上：下載 631 MB 4 秒 / 產生提交檔 4:24 / prep 2:46。
+同一個 seed 在 Mac 與 EC2 產生的 h5ad 位元相同（都是 4,953 MB、
+2,086,123,310 stored entries）。
+
+→ 環境建置見 [`docs/aws_setup.md`](docs/aws_setup.md)。
 
 ### 最貴的錯誤：把 context 標籤弄反
 

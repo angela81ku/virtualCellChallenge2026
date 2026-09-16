@@ -5,6 +5,10 @@
 >
 > 最後更新 2026-09-15。所有數字都是在 Apple M1 / 8 GB RAM 上實測的。
 
+> **2026-09-16 更新**：AWS `r6i.2xlarge`（8 vCPU / 61 GB RAM）已實測跑通整條管線，
+> `vcc prep` 峰值 17.7 GiB、耗時 2:46，產出 3.1 GB 的 `.vcc`。
+> 建置步驟見 [`aws_setup.md`](aws_setup.md)。
+
 ## TL;DR
 
 | | 規格 | 什麼時候需要 |
@@ -32,6 +36,9 @@ on this machine. `vcc prep` may be killed by the OS with no error message.
 ```
 
 `vcc prep` **沒有串流或低記憶體模式**（`--help` 全部看過）。
+
+實測峰值是 **17.7 GiB**（比官方估的 22 GiB 略低，但仍是 Mac 可用量的 3.5 倍）。
+61 GB 的機器用掉 29%，很寬裕；32 GB 也夠，但沒有太多餘裕同時做別的事。
 
 ### 不要試圖用降低密度繞過
 
