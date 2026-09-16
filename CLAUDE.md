@@ -128,9 +128,17 @@ mock challenge 的效應要夠強 (`n_downstream` 預設 300)。太弱時評分�
 
 程式碼進版控，資料不進。路徑用 `configs/data.yaml` 或 `VCC_DATA_DIR` 指定。
 
-三個 context 的細胞系推定（由 marker 表現推論，非官方公告）：
-**A** = T 細胞株、男性（像 Jurkat）／ **B** = 上皮、女性（像 HeLa）／
-**C** = 鱗狀上皮、男性。context 間 pseudobulk 相關性僅 0.75–0.84。
+三個 context 的身分（2026-09-16 以 HPA 1,206 條細胞株全轉錄體比對確認，
+非官方公告但證據很強）：
+
+| Context | 身分 | rho |
+|---|---|---|
+| **A** | **Jurkat**（T 細胞白血病） | 0.888 |
+| **B** | **HeLa**（子宮頸癌，HPV+） | 0.860 |
+| **C** | **頭頸部鱗狀細胞癌**（最像 CAL-33） | 0.853 |
+
+context 間 pseudobulk 相關性僅 0.75–0.84。詳見 `docs/context_identity.md`。
+**D/E/F 釋出時立刻重跑 `scripts/02_identify_contexts.py`。**
 
 完整盤點見 `docs/data_inventory.md`。重跑：`python scripts/00_inspect_controls.py`
 

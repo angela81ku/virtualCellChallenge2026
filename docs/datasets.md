@@ -63,7 +63,10 @@ Signature 本身（每個 knockdown 的 logFC 向量）也在 Harmonizome 上，
 
 - [ ] 對上表每個候選算 300 個 target 的重疊率（同樣用 Harmonizome 或 metadata，不必下載）
 - [ ] 評估 Harmonizome 的 signature 能否直接當 delta 表用（可省下 30–50 GB 下載）
-- [ ] 確認 context A 是否真的是 Jurkat —— 若是，`datlinger_2017` 的價值會很高
+- [x] ~~確認 context A 是否真的是 Jurkat~~ **是**（rho 0.888）。B=HeLa、C=頭頸鱗癌。見 `context_identity.md`
+- [ ] `datlinger_2017`（Jurkat）與 `shifrut_2018`（CD8 T）的 target 重疊率 —— A 的配對資料
+- [ ] 找 HeLa 的 CRISPR 螢幕 —— B 的配對資料
+- [ ] 頭頸鱗癌幾乎確定沒有大規模 Perturb-seq → C 只能靠跨類型轉移
 - [ ] 剩下的 86 個沒被 genome-wide 涵蓋的 target 要怎麼處理（pathway / 網路泛化）
 
 ## 為什麼要多個資料集

@@ -36,6 +36,9 @@
 | 2026-09-16 | **下載 Replogle K562 genome-wide，不要下載 essential 子集** | 實測重疊率：genome-wide **214/300（71%）**，essential 面板 **0/300**。Arc 顯然刻意避開了 essential 基因。這推翻了先前「essential 小 6 倍又效應強、不需要 genome-wide」的判斷 —— 那會浪費 11 GB 下載而且完全無用。詳見 `datasets.md` |
 | 2026-09-16 | 重疊率用 Harmonizome API 查，不下載原始資料 | 只需要基因清單就能回答「值不值得下載」。幾十 KB 的 JSON 取代 30–50 GB 的下載決策風險 |
 
+| 2026-09-16 | 用 HPA 全轉錄體比對指認 A/B/C，不靠 marker 基因 | marker 只看幾十個基因，全轉錄體看 3,000 個高變異基因。結果：A=Jurkat(0.888)、B=HeLa(0.860)、C=頭頸鱗癌(0.853)，且 HPA 的兩筆 Jurkat 紀錄包辦 A 的前兩名，方法本身有內部驗證。**D/E/F 釋出時立刻重跑** |
+| 2026-09-16 | 預期 context C 最難 | C 是頭頸鱗癌，這個組織幾乎沒有大規模 Perturb-seq。A 是 Jurkat，有 `datlinger_2017` 可配對。合併多個螢幕時權重應按組織相似度調整 |
+
 ## 待決
 
 - [ ] 兩人各自的求職方向（comp-bio scientist vs ML engineer）→ 影響是否要投資 R/Nextflow
