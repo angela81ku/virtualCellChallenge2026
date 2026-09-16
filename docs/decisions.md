@@ -34,5 +34,6 @@
 - [ ] 兩人各自的求職方向（comp-bio scientist vs ML engineer）→ 影響是否要投資 R/Nextflow
 - [ ] 公開訓練資料選哪幾個（注意 context B/C 是上皮系，公開 Perturb-seq 稀缺）
 - [x] ~~AWS 兩個配額申請~~ 2026-09-15 送出，Standard→16、G and VT→8，等審核
-- [ ] **第一次提交** —— `.vcc` 已就緒在 `/data/submissions/`，等決定送出時機（會用掉當天 2 次額度中的 1 次，且會公開到排行榜）
+- [x] ~~第一次提交~~ 2026-09-16 完成，Overall -0.3143、Rank 884，見 `results.md`
+- [ ] **第二週主攻 `fid`** —— 它佔了 baseline 全部負分的 91%
 - [ ] 要不要試 Arc 的 State（官方明載它「不足以贏得比賽」，但可當 benchmark）

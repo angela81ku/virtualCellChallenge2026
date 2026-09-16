@@ -108,6 +108,78 @@ tests/
 資料路徑寫在 `configs/data.yaml`，可用環境變數 `VCC_DATA_DIR` 覆寫 ——
 兩台筆電的路徑不同不影響。
 
+## 工作流程
+
+**沒有任何東西是自動的，只有 CI 例外。** git 全部要手動。
+
+```
+┌─ 筆電 (編輯器) ─────────────────────┐
+│  VS Code 改程式碼                    │
+│  uv run pytest        本機快速驗證   │
+│  git push ────────────────┐          │
+└───────────────────────────│──────────┘
+                            ↓
+              ┌─ GitHub (唯一的真相) ─────────┐
+              │  只有程式碼。沒有資料、沒有     │
+              │  提交檔                        │
+              │  push 後自動跑 CI ← 唯一自動的 │
+              └────────────│──────────────────┘
+                           │ git pull（手動！）
+                           ↓
+┌─ EC2 r6i.2xlarge (運算) ────────────────────┐
+│  ~/virtualCellChallenge2026/   程式碼        │
+│  /data/controls/    631 MB     官方資料      │
+│  /data/submissions/            產出          │
+│                                              │
+│  從筆電 ssh 進來下指令。筆電只是螢幕鍵盤，    │
+│  運算完全在這台                              │
+└──────────────────────────│───────────────────┘
+                           │ vcc submit
+                           ↓
+                   Arc 的伺服器 → 排行榜
+```
+
+### ⚠️ 在 EC2 上跑任何東西之前先 `git pull`
+
+最容易出事的地方：你在筆電改好推上去，但 EC2 上還是舊版。
+**跑出來的結果是舊程式碼的，而且不會有任何警告。**
+
+### EC2 上不要改程式碼
+
+那台用的是**唯讀 deploy key**，推不上去。在上面改的東西不會回到 GitHub，
+`git pull` 或重開機就沒了。要改回筆電改。
+
+（唯讀是刻意的：機器萬一被入侵，攻擊者改不了 repo。）
+
+### 什麼東西存在哪裡
+
+| | GitHub | 筆電 | EC2 |
+|---|---|---|---|
+| 程式碼 | ✅ | ✅ | ✅ |
+| 官方資料 631 MB | ❌ | ✅ | ✅ |
+| 提交檔（GB 級） | ❌ | — | ✅ |
+| API token | ❌ | ❌ | ✅ |
+
+資料不進 git：太大，而且 `vcc datasets download` 4 秒就能重抓。
+**能重新產生的東西不需要版控。**
+
+### 日常節奏
+
+```bash
+# 筆電
+uv run pytest tests/ -q
+git commit -am "..." && git push
+
+# EC2
+ssh -i ~/.ssh/vcc-team.pem ubuntu@<Public IPv4 DNS>
+cd ~/virtualCellChallenge2026 && git pull        # ← 別忘了
+uv run python scripts/30_make_submission.py --data-dir /data/controls --out-dir /data/submissions
+vcc prep ... && vcc submit ...
+exit
+```
+
+用完回 console 按 **Stop instance**（忘了關一週約 $84）。
+
 ## 文件
 
 | 檔案 | 內容 |
@@ -116,6 +188,7 @@ tests/
 | [`docs/aws_setup.md`](docs/aws_setup.md) | **建雲端機器的逐步操作** —— 從開帳號到跑完驗收 |
 | [`docs/infra_requirements.md`](docs/infra_requirements.md) | 為什麼要這些規格：64 GB RAM 的實測依據、各階段需求 |
 | [`docs/data_inventory.md`](docs/data_inventory.md) | 官方資料盤點、三個 context 的細胞系推定、六個指標 |
+| [`docs/results.md`](docs/results.md) | **每次提交的分數與分析** |
 | [`docs/decisions.md`](docs/decisions.md) | 每個重大決定一行，附日期與理由 |
 | [`docs/vcc2026_week1.md`](docs/vcc2026_week1.md) | 原始的第一週計畫 |
 
