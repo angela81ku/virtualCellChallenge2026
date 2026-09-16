@@ -52,6 +52,8 @@
 | 2026-09-16 | **不做均勻 shrinkage（λ=1.0）** | mock challenge 掃描：λ 越小，pds/nmae/fid/reach 單調變差，只有 mse/jac 變好。pds 佔前段班總分 49%、jac 只佔 1.1%，取捨沒得選。詳見 `results.md` |
 | 2026-09-16 | 下一步是**按信心縮放**而非均勻縮放 | 轉移品質因基因而異（SMG5 r=0.665 vs 中位 0.103）。轉移好的基因用完整幅度保 pds/fid，差的縮小救 mse。信心分數 `03_measure_transfer.py` 已經算得出來 |
 
+| 2026-09-16 | **mock challenge 已驗證，之後迭代不再花排行榜額度** | delta_lookup 上榜結果與 mock 預測方向一致（pds/fid/reach 三個主要指標全中，jac 猜反但只佔 1.1%）。本機 40 秒一次，額度只留給驗證過的版本 |
+
 ## 待決
 
 - [ ] 兩人各自的求職方向（comp-bio scientist vs ML engineer）→ 影響是否要投資 R/Nextflow
@@ -66,7 +68,9 @@
 - [ ] 剩下 29 個沒被涵蓋的 target：先預測不變，之後用 scATAC/scRNA 的 pathway enrichment 補
 - [x] ~~本地 mock challenge~~ 2026-09-16 跑通。delta_lookup 的 pds 0.478 → 0.601
 - [ ] 加入第二、第三個資料集後，轉移差距會不會從 0.08 往上走
-- [ ] **按信心縮放**：用 per-gene 的轉移相關性當權重（下一個最高價值的實驗）
+- [ ] **加第二、第三個資料集** —— 最大的槓桿。我們單一來源拿 rank 530，外部六個來源拿 rank 45
+- [ ] **按信心縮放**：用 per-gene 的轉移相關性當權重
+- [ ] `mse` 正好在下界 0（完全等同 context 平均譜），有 +0.220 完全沒開發
 - [ ] v1 的已知限制：乘性套用讓「原本是 0 的基因無法上調」。先量影響再決定要不要處理
 - [ ] `jac` 在 baseline 反而較好（0.200 vs 0.071）—— 值得看一眼為什麼，雖然它只佔 1.1%
 - [ ] 要不要試 Arc 的 State（官方明載它「不足以贏得比賽」，但可當 benchmark）
