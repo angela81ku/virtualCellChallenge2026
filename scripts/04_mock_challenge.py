@@ -56,8 +56,16 @@ def build_mock(
     col = find_pert_column(backed.obs)
     print(f"  擾動欄位: {col!r}   {backed.n_obs:,} cells × {backed.n_vars:,} genes")
 
+    # 擾動符號要對回**官方基因空間的原始大小寫**。全轉大寫會讓 C16orf86
+    # 這類名稱在評分時對不上, 評分器就不會排除被擾動基因自己那一列 ——
+    # 官方警告那會**灌水分數**。
+    canonical = {g.upper(): g for g in gene_space.genes}
     labels = backed.obs[col].astype(str)
-    sym = labels.map(lambda x: perturbation_symbol(x) or x.upper())
+    sym = labels.map(
+        lambda x: canonical.get(
+            (perturbation_symbol(x) or x).upper(), (perturbation_symbol(x) or x).upper()
+        )
+    )
     is_ctrl = labels.str.lower().str.contains("non-targeting|control", regex=True)
 
     # 只挑 K562 查表裡有、而且細胞數夠的擾動 —— 否則這道題無法區分
@@ -129,6 +137,13 @@ def main() -> int:
     ap.add_argument("--cells-per-target", type=int, default=150)
     ap.add_argument("--n-control", type=int, default=3000)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument(
+        "--shrinkage",
+        type=float,
+        nargs="+",
+        default=[1.0],
+        help="delta 的縮放係數, 可給多個做掃描",
+    )
     args = ap.parse_args()
 
     gene_space = GeneSpace.official()
@@ -149,10 +164,11 @@ def main() -> int:
         seed=args.seed,
     )
 
-    models = [
-        ControlSampleModel(seed=args.seed),
-        DeltaLookupModel(table, shrinkage=1.0, seed=args.seed),
-    ]
+    models: list = [ControlSampleModel(seed=args.seed)]
+    for sh in args.shrinkage:
+        m = DeltaLookupModel(table, shrinkage=sh, seed=args.seed)
+        m.name = f"delta_lookup(λ={sh:g})"
+        models.append(m)
     results = []
     for m in models:
         m.fit([])
