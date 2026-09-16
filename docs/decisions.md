@@ -39,6 +39,9 @@
 | 2026-09-16 | 用 HPA 全轉錄體比對指認 A/B/C，不靠 marker 基因 | marker 只看幾十個基因，全轉錄體看 3,000 個高變異基因。結果：A=Jurkat(0.888)、B=HeLa(0.860)、C=頭頸鱗癌(0.853)，且 HPA 的兩筆 Jurkat 紀錄包辦 A 的前兩名，方法本身有內部驗證。**D/E/F 釋出時立刻重跑** |
 | 2026-09-16 | 預期 context C 最難 | C 是頭頸鱗癌，這個組織幾乎沒有大規模 Perturb-seq。A 是 Jurkat，有 `datlinger_2017` 可配對。合併多個螢幕時權重應按組織相似度調整 |
 
+| 2026-09-16 | 下載 Replogle 的 **pseudo-bulk（357 MB）**，不是單細胞（65.8 GB） | delta 查表只需要每個擾動的平均表現譜。細胞間異質性從目標 context 自己的對照細胞來。178 倍的差距，而且這一步不用開 EC2 |
+| 2026-09-16 | 不用 Harmonizome 的 signature 當 delta 表 | 只有閾值化的 ±1 不是連續 logFC，中位僅 210 個基因且變異極大（MTM1 只有 1 個）。但先試它是對的 —— 20 分鐘排除了一個 30–50 GB 的下載決策 |
+
 ## 待決
 
 - [ ] 兩人各自的求職方向（comp-bio scientist vs ML engineer）→ 影響是否要投資 R/Nextflow
@@ -49,5 +52,6 @@
 - [ ] 盤點可用的公開 Perturb-seq 來源（目標 ≥3 個，不只 Replogle）
 - [x] ~~算 Replogle 的重疊率~~ genome-wide 71%、essential 0%，見 `datasets.md`
 - [ ] 算其餘候選資料集的重疊率（`datlinger_2017` Jurkat 等）
-- [ ] 評估 Harmonizome 的 signature 能否直接當 delta 表（省下 30–50 GB 下載）
+- [ ] 寫 delta 查表模型：271/300 可查表，7,590/18,533 個基因有 delta，其餘預測不變
+- [ ] 剩下 29 個沒被涵蓋的 target 怎麼處理
 - [ ] 要不要試 Arc 的 State（官方明載它「不足以贏得比賽」，但可當 benchmark）

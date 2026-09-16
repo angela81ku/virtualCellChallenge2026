@@ -59,10 +59,66 @@ Signature 本身（每個 knockdown 的 logFC 向量）也在 Harmonizome 上，
 
 另有 2025 VCC 的 H1 hESC 資料集（官方明說可用）。
 
+---
+
+## Replogle 要下載哪一份：**pseudo-bulk，不是單細胞**
+
+Figshare 上同一篇論文有 12 個檔案。關鍵差異：
+
+| 檔案 | 大小 |
+|---|---|
+| `K562_gwps_raw_bulk_01.h5ad` | **0.37 GB** ← 我們要的 |
+| `K562_gwps_raw_singlecell_01.h5ad` | 65.83 GB |
+| `K562_essential_*_bulk` | 0.08 GB（但重疊 0%，不要） |
+| `rpe1_*_bulk` | 0.10 GB（但重疊 0%，不要） |
+
+**178 倍的差距。** delta 查表只需要「每個擾動的平均表現譜」，那就是 pseudo-bulk。
+單細胞的異質性我們用不到 —— 那可以從**目標 context 自己的對照細胞**來
+（`ControlSampleModel` 已經在做）。
+
+→ **這一步不用開 EC2。** 357 MB 在 Mac 上就處理得完。
+
+```bash
+curl -sL -o data/public/K562_gwps_raw_bulk.h5ad   https://ndownloader.figshare.com/files/35774443
+```
+
+### 內容
+
+```
+AnnData  11,258 擾動 × 8,246 基因
+obs: fold_expr (knockdown 效率), num_cells_filtered, control_expr, ...
+var: gene_name (symbol), 以 Ensembl ID 為 index
+```
+
+| 量測 | 數值 | 意義 |
+|---|---|---|
+| **擾動重疊** | **271 / 300（90%）** | 九成的 target 可以直接查表 |
+| **基因重疊** | **7,590 / 18,533（41%）** | 輸出向量只有四成能填 delta，其餘預測「不變」 |
+| knockdown 效率 | 中位 `fold_expr` **0.155** | 目標基因被打到剩 15.5%，84% 的擾動至少砍一半 |
+
+**41% 的基因覆蓋是主要限制**，但對 `pds` 影響可能不大 —— 它算的是方向，
+四成有真實訊號就足以讓 300 個擾動彼此區分。對 `nmae`/`mse` 影響較大。
+
+Replogle 只量 K562 裡有表現的基因，所以沒涵蓋的那 10,943 個多半是低表現基因，
+在我們的 context 裡大概率也不太動。
+
+## Harmonizome 的 signature 不夠用（已排除）
+
+試過用 Harmonizome API 當 delta 表，省下原始資料下載。結論是不行：
+
+- 只有**閾值化的 ±1**，不是連續 logFC → `nmae`/`mse` 完全用不到
+- 中位數約 210 個基因（佔 18,533 的 1.1%），但變異極大 ——
+  `MTM1` 只有 1 個、`PAPOLA` 有 555 個
+- 上調/下調比例約 85:15，對 CRISPRi knockdown 而言不尋常，來源不明
+
+但這 20 分鐘不算白花：它給出了第一版的重疊率估計，而且**這是在決定
+要不要下載 30–50 GB 之前做的**。
+
 ## 待辦
 
 - [ ] 對上表每個候選算 300 個 target 的重疊率（同樣用 Harmonizome 或 metadata，不必下載）
-- [ ] 評估 Harmonizome 的 signature 能否直接當 delta 表用（可省下 30–50 GB 下載）
+- [x] ~~評估 Harmonizome 的 signature~~ 不夠用（閾值化的 ±1，中位僅 210 基因）
+- [x] ~~Replogle 要下載哪一份~~ **pseudo-bulk 357 MB**，不是單細胞 65.8 GB
 - [x] ~~確認 context A 是否真的是 Jurkat~~ **是**（rho 0.888）。B=HeLa、C=頭頸鱗癌。見 `context_identity.md`
 - [ ] `datlinger_2017`（Jurkat）與 `shifrut_2018`（CD8 T）的 target 重疊率 —— A 的配對資料
 - [ ] 找 HeLa 的 CRISPR 螢幕 —— B 的配對資料

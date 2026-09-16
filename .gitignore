@@ -34,3 +34,6 @@ reports/
 
 # 提交檔 —— 每份數 GB
 submissions/
+
+# 公開資料集（可重新下載，不進版控）
+data/public/
