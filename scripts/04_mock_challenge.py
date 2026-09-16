@@ -121,7 +121,7 @@ def build_mock(
 
     basal = truth[np.asarray(out_labels) == CONTROL_LABEL].copy()
     request = PredictionRequest(
-        context="RPE1-mock",
+        context=path.stem,
         basal=basal,
         targets=list(chosen),
         gene_space=gene_space,
@@ -132,7 +132,14 @@ def build_mock(
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--rpe1", type=Path, default=Path("data/public/rpe1_raw_singlecell.h5ad"))
+    ap.add_argument(
+        "--holdout",
+        "--rpe1",
+        dest="holdout",
+        type=Path,
+        default=Path("data/public/rpe1_raw_singlecell.h5ad"),
+        help="當作「沒見過的細胞株」的單細胞資料",
+    )
     ap.add_argument("--k562", type=Path, default=Path("data/public/K562_gwps_raw_bulk.h5ad"))
     ap.add_argument("--n-targets", type=int, default=40)
     ap.add_argument("--cells-per-target", type=int, default=150)
@@ -168,7 +175,7 @@ def main() -> int:
 
     print("\n從 RPE1 單細胞造題")
     request, truth = build_mock(
-        args.rpe1,
+        args.holdout,
         gene_space,
         set(table.log2fc),
         n_targets=args.n_targets,
@@ -204,7 +211,7 @@ def main() -> int:
         pred = m.predict(request)
         dt_p = time.time() - t
         t = time.time()
-        res = evaluate(pred, truth, context="RPE1-mock", model=m.name)
+        res = evaluate(pred, truth, context=request.context, model=m.name)
         results.append(res)
         print(f"\n{m.name}: 預測 {dt_p:.1f}s / 評估 {time.time() - t:.0f}s")
         for k, v in res.short().items():
