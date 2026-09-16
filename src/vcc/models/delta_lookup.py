@@ -29,14 +29,19 @@
 **查不到就不動**: 沒有資料的 target（約 29/300）與沒被量到的基因
 （約 59%）一律 fold change = 1。寧可預測「不變」也不要猜錯方向。
 
-## 已知限制（v1）
+## 零值上調（`allow_zero_upregulation`）
 
-fold change 是**乘性**套用在抽到的那顆細胞的 counts 上, 所以
-**原本是 0 的基因不管 log2FC 多大都會留在 0**。真實的上調應該能讓
-原本沒表現的基因出現 counts。
+fold change 若只做**乘性**套用, **原本是 0 的基因不管 log2FC 多大都會留在 0** ——
+但真實的上調本來就該讓原本沒表現的基因冒出 counts。
 
-先不處理, 因為要先用 mock challenge 量出它到底影響多少分 ——
-在沒有量測之前增加複雜度是猜測不是工程。
+開啟後, 對 `factor > 1` 的基因額外補上:
+
+    期望增量 = 細胞的 library size × context 的表現比例 × (factor - 1)
+
+只在該細胞原本是 0 的位置補, 且只補期望值夠大的基因, 以免把矩陣變稠密
+(官方有 stored-entries 上限)。
+
+預設**關閉** —— 它是否值得要用 mock challenge 量, 不是用猜的。
 """
 
 from __future__ import annotations
@@ -67,12 +72,16 @@ class DeltaLookupModel(PerturbationModel):
         shrinkage: float = 1.0,
         gene_weights: np.ndarray | None = None,
         max_abs_log2fc: float = 3.0,
+        allow_zero_upregulation: bool = False,
+        min_added_counts: float = 0.05,
         seed: int = 0,
     ) -> None:
         self.table = table
         self.shrinkage = shrinkage
         self.gene_weights = gene_weights
         self.max_abs_log2fc = max_abs_log2fc
+        self.allow_zero_upregulation = allow_zero_upregulation
+        self.min_added_counts = min_added_counts
         self.seed = seed
 
     def fit(self, train_sources: list[ad.AnnData]) -> None:
@@ -105,8 +114,17 @@ class DeltaLookupModel(PerturbationModel):
             raise ValueError("basal.X 是 None")
 
         rng = np.random.default_rng(self.seed)
+        # 補值用**獨立的** RNG —— 否則開關這個選項會改變後續 target 抽到哪些細胞,
+        # A/B 比較時差異裡就混進了「抽到不同細胞」的雜訊。
+        add_rng = np.random.default_rng(self.seed + 1_000_003)
         basal = sparse.csr_matrix(request.basal.X)
         n_genes = basal.shape[1]
+
+        # context 自己的表現比例, 用來估「原本是 0 的基因該冒出多少 counts」
+        proportions = None
+        if self.allow_zero_upregulation:
+            total = np.asarray(basal.sum(axis=0)).ravel().astype(np.float64)
+            proportions = total / max(total.sum(), 1.0)
 
         blocks: list[sparse.csr_matrix] = []
         labels: list[str] = []
@@ -121,6 +139,8 @@ class DeltaLookupModel(PerturbationModel):
                 block = block.multiply(f[None, :]).tocsr()
                 block.data = np.rint(block.data).astype(np.float32)
                 block.eliminate_zeros()
+                if proportions is not None:
+                    block = self._add_zero_upregulation(block, f, proportions, add_rng)
 
             self._cap_library_size(block)
             blocks.append(block)
@@ -134,6 +154,42 @@ class DeltaLookupModel(PerturbationModel):
         )
         var = pd.DataFrame(index=list(request.gene_space.genes))
         return ad.AnnData(X, obs=obs, var=var)
+
+    def _add_zero_upregulation(
+        self,
+        block: sparse.csr_matrix,
+        factors: np.ndarray,
+        proportions: np.ndarray,
+        rng: np.random.Generator,
+    ) -> sparse.csr_matrix:
+        """對 factor>1 的基因, 在該細胞原本是 0 的位置補上 Poisson 抽樣的 counts。
+
+        只補期望值 >= `min_added_counts` 的基因 —— 否則會補出一堆 0,
+        或把矩陣變稠密撞上官方的 stored-entries 上限。
+        """
+        gain = np.clip(factors - 1.0, 0.0, None)
+        lib = np.asarray(block.sum(axis=1)).ravel()
+        if lib.max() <= 0:
+            return block
+
+        # 用該 block 的中位 library size 決定哪些基因值得補
+        rate_per_cell = proportions * gain * float(np.median(lib))
+        cols = np.flatnonzero(rate_per_cell >= self.min_added_counts)
+        if cols.size == 0:
+            return block
+
+        dense_existing = np.asarray(block[:, cols].todense())
+        rates = np.outer(lib, proportions[cols] * gain[cols])
+        drawn = rng.poisson(rates).astype(np.float32)
+        drawn[dense_existing > 0] = 0.0  # 原本就有值的交給乘法處理
+        if not drawn.any():
+            return block
+
+        extra = sparse.csr_matrix((block.shape[0], block.shape[1]), dtype=np.float32)
+        extra[:, cols] = sparse.csr_matrix(drawn)
+        out = (block + extra).tocsr()
+        out.eliminate_zeros()
+        return out
 
     @staticmethod
     def _cap_library_size(block: sparse.csr_matrix) -> None:

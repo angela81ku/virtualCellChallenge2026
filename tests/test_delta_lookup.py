@@ -209,3 +209,77 @@ def test_targets_get_different_predictions(table: DeltaTable, request_: Predicti
     a = np.asarray(pred[lab == subs[0]].X.sum(axis=0)).ravel()
     b = np.asarray(pred[lab == subs[1]].X.sum(axis=0)).ravel()
     assert not np.array_equal(a, b)
+
+
+# ── 零值上調 ────────────────────────────────────────────
+
+
+def test_zero_upregulation_adds_counts(table: DeltaTable, request_: PredictionRequest) -> None:
+    """關閉時原本是 0 的基因留在 0；開啟時上調的基因會冒出 counts。"""
+    off = DeltaLookupModel(table, seed=0)
+    on = DeltaLookupModel(table, allow_zero_upregulation=True, seed=0)
+    off.fit([])
+    on.fit([])
+    a, b = off.predict(request_), on.predict(request_)
+
+    up = np.flatnonzero(off.factors(request_.targets[0], N_GENES) > 1.5)
+    assert up.size > 0
+    # 開啟後在上調的基因上, 非零的細胞數應該增加
+    nz_off = (np.asarray(a[:, up].X.todense()) > 0).sum()
+    nz_on = (np.asarray(b[:, up].X.todense()) > 0).sum()
+    assert nz_on > nz_off
+
+
+def test_zero_upregulation_still_satisfies_contract(
+    table: DeltaTable, request_: PredictionRequest
+) -> None:
+    m = DeltaLookupModel(table, allow_zero_upregulation=True, seed=0)
+    m.fit([])
+    validate_prediction(m.predict(request_), request_)
+
+
+def test_zero_upregulation_keeps_integers(table: DeltaTable, request_: PredictionRequest) -> None:
+    m = DeltaLookupModel(table, allow_zero_upregulation=True, seed=0)
+    m.fit([])
+    data = m.predict(request_).X.data
+    assert np.all(data == np.floor(data))
+    assert np.all(data >= 0)
+
+
+def test_zero_upregulation_does_not_explode_density(
+    table: DeltaTable, request_: PredictionRequest
+) -> None:
+    """補值不能把矩陣變稠密 —— 官方有 stored-entries 上限。"""
+    off = DeltaLookupModel(table, seed=0)
+    on = DeltaLookupModel(table, allow_zero_upregulation=True, seed=0)
+    off.fit([])
+    on.fit([])
+    a, b = off.predict(request_), on.predict(request_)
+    assert b.X.nnz < a.X.nnz * 2.0
+
+
+def test_min_added_counts_threshold_controls_additions(
+    table: DeltaTable, request_: PredictionRequest
+) -> None:
+    """門檻拉高就應該補得更少。"""
+    low = DeltaLookupModel(table, allow_zero_upregulation=True, min_added_counts=0.01, seed=0)
+    high = DeltaLookupModel(table, allow_zero_upregulation=True, min_added_counts=10.0, seed=0)
+    low.fit([])
+    high.fit([])
+    assert low.predict(request_).X.nnz >= high.predict(request_).X.nnz
+
+
+def test_zero_upregulation_does_not_change_sampled_cells(
+    table: DeltaTable, request_: PredictionRequest
+) -> None:
+    """開關這個選項不可以改變抽到哪些對照細胞。
+
+    否則 A/B 比較時, 差異裡會混進「抽到不同細胞」的雜訊 —— 我們就分不出
+    改善是來自這個功能還是來自運氣。
+    """
+    off = DeltaLookupModel(table, seed=0)
+    on = DeltaLookupModel(table, allow_zero_upregulation=True, min_added_counts=1e9, seed=0)
+    off.fit([])
+    on.fit([])
+    # 門檻設到天文數字 -> 實際上補不了任何值 -> 兩者應完全相同
+    assert (off.predict(request_).X != on.predict(request_).X).nnz == 0
