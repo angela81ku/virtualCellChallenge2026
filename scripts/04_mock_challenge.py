@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""本地模擬比賽：K562 訓練 → RPE1 測試。
+
+完全複製官方的 zero-shot 設定 ——
+RPE1 只交出對照細胞當 basal，擾動後的細胞留著當答案。
+
+這是**不花排行榜額度**就能比較模型的唯一方法，也是整個專案的迭代迴圈。
+
+    uv run python scripts/04_mock_challenge.py --n-targets 40
+
+記憶體: RPE1 單細胞是 8.7 GB。用 backed 模式只讀需要的那些列,
+峰值約等於子集的大小而不是整個檔案。
+"""
+
+from __future__ import annotations
+
+import argparse
+import gc
+import time
+from pathlib import Path
+
+import anndata as ad
+import numpy as np
+import pandas as pd
+import polars as pl
+from scipy import sparse
+
+from vcc.contracts import CONTROL_LABEL, PERT_COL, GeneSpace, PredictionRequest
+from vcc.data.delta_table import build_delta_table, perturbation_symbol
+from vcc.eval.harness import compare, evaluate
+from vcc.models.baselines import ControlSampleModel
+from vcc.models.delta_lookup import DeltaLookupModel
+
+
+def find_pert_column(obs: pd.DataFrame) -> str:
+    """Replogle 單細胞的擾動欄位名稱在不同版本間有差異，逐一試。"""
+    for cand in ("gene", "gene_transcript", "perturbation", "target_gene", "guide_identity"):
+        if cand in obs.columns:
+            return cand
+    raise ValueError(f"找不到擾動欄位，obs 有: {list(obs.columns)}")
+
+
+def build_mock(
+    path: Path,
+    gene_space: GeneSpace,
+    known: set[str],
+    *,
+    n_targets: int,
+    cells_per_target: int,
+    n_control: int,
+    seed: int,
+) -> tuple[PredictionRequest, ad.AnnData]:
+    """從 RPE1 單細胞造出 (預測請求, ground truth)。"""
+    rng = np.random.default_rng(seed)
+    backed = ad.read_h5ad(path, backed="r")
+    col = find_pert_column(backed.obs)
+    print(f"  擾動欄位: {col!r}   {backed.n_obs:,} cells × {backed.n_vars:,} genes")
+
+    labels = backed.obs[col].astype(str)
+    sym = labels.map(lambda x: perturbation_symbol(x) or x.upper())
+    is_ctrl = labels.str.lower().str.contains("non-targeting|control", regex=True)
+
+    # 只挑 K562 查表裡有、而且細胞數夠的擾動 —— 否則這道題無法區分
+    # 「模型不會」與「答案本身沒訊號」
+    counts = sym[~is_ctrl].value_counts()
+    usable = [s for s in counts.index if s in known and counts[s] >= cells_per_target]
+    if len(usable) < n_targets:
+        raise ValueError(f"可用的擾動只有 {len(usable)} 個，不足 {n_targets}")
+    chosen = sorted(rng.choice(usable, n_targets, replace=False))
+
+    # 只把需要的列讀進記憶體
+    rows, out_labels = [], []
+    for t in chosen:
+        idx = np.flatnonzero((sym == t).to_numpy() & ~is_ctrl.to_numpy())
+        idx = rng.choice(idx, cells_per_target, replace=False)
+        rows.append(np.sort(idx))
+        out_labels.extend([t] * cells_per_target)
+
+    ctrl_idx = np.flatnonzero(is_ctrl.to_numpy())
+    n_ctrl = min(n_control, len(ctrl_idx))
+    ctrl_idx = np.sort(rng.choice(ctrl_idx, n_ctrl, replace=False))
+    rows.append(ctrl_idx)
+    out_labels.extend([CONTROL_LABEL] * n_ctrl)
+
+    take = np.concatenate(rows)
+    print(f"  取出 {len(take):,} 顆細胞（{n_targets} 擾動 × {cells_per_target} + {n_ctrl} 對照）")
+    sub = backed[take].to_memory()
+    del backed
+    gc.collect()
+
+    # 對齊到官方基因空間：有的填值，沒有的補 0
+    src = [str(g).upper() for g in sub.var.get("gene_name", sub.var_names)]
+    pos = {g.upper(): i for i, g in enumerate(gene_space.genes)}
+    pairs = [(i, pos[g]) for i, g in enumerate(src) if g in pos]
+    si = np.asarray([i for i, _ in pairs])
+    di = np.asarray([j for _, j in pairs])
+    print(f"  基因對齊: {len(pairs):,}/{len(gene_space):,}")
+
+    X = sparse.csr_matrix(sub.X)[:, si]
+    aligned = sparse.csr_matrix((X.shape[0], len(gene_space)), dtype=np.float32)
+    aligned[:, di] = X
+    aligned = aligned.tocsr()
+    aligned.eliminate_zeros()
+
+    obs = pd.DataFrame(
+        {PERT_COL: pd.Categorical(out_labels)},
+        index=[f"rpe1_{i:06d}" for i in range(aligned.shape[0])],
+    )
+    truth = ad.AnnData(aligned, obs=obs, var=pd.DataFrame(index=list(gene_space.genes)))
+    del sub, X
+    gc.collect()
+
+    basal = truth[np.asarray(out_labels) == CONTROL_LABEL].copy()
+    request = PredictionRequest(
+        context="RPE1-mock",
+        basal=basal,
+        targets=list(chosen),
+        gene_space=gene_space,
+        n_cells_per_target={t: cells_per_target for t in chosen},
+    )
+    return request, truth
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--rpe1", type=Path, default=Path("data/public/rpe1_raw_singlecell.h5ad"))
+    ap.add_argument("--k562", type=Path, default=Path("data/public/K562_gwps_raw_bulk.h5ad"))
+    ap.add_argument("--n-targets", type=int, default=40)
+    ap.add_argument("--cells-per-target", type=int, default=150)
+    ap.add_argument("--n-control", type=int, default=3000)
+    ap.add_argument("--seed", type=int, default=0)
+    args = ap.parse_args()
+
+    gene_space = GeneSpace.official()
+
+    print("建 K562 delta 查表")
+    t = time.time()
+    table = build_delta_table(args.k562, gene_space)
+    print(f"  {len(table):,} 個擾動  {time.time() - t:.1f}s")
+
+    print("\n從 RPE1 單細胞造題")
+    request, truth = build_mock(
+        args.rpe1,
+        gene_space,
+        set(table.log2fc),
+        n_targets=args.n_targets,
+        cells_per_target=args.cells_per_target,
+        n_control=args.n_control,
+        seed=args.seed,
+    )
+
+    models = [
+        ControlSampleModel(seed=args.seed),
+        DeltaLookupModel(table, shrinkage=1.0, seed=args.seed),
+    ]
+    results = []
+    for m in models:
+        m.fit([])
+        t = time.time()
+        pred = m.predict(request)
+        dt_p = time.time() - t
+        t = time.time()
+        res = evaluate(pred, truth, context="RPE1-mock", model=m.name)
+        results.append(res)
+        print(f"\n{m.name}: 預測 {dt_p:.1f}s / 評估 {time.time() - t:.0f}s")
+        for k, v in res.short().items():
+            print(f"    {k:6s} {v:+.4f}")
+        del pred
+        gc.collect()
+
+    print("\n=== 並排比較（原始值，未經 reference scaling）===")
+    with pl.Config(tbl_width_chars=150, tbl_cols=-1):
+        print(compare(results))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
