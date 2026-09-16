@@ -17,10 +17,14 @@
 
 ## 兩個刻意的保守設計
 
-**`shrinkage`**: 跨細胞株的轉移訊號很弱（實測配對相關性中位 0.10，
-見 `docs/transfer.md`）。直接套用 K562 的完整幅度太激進, 而官方對
-**符號錯誤是雙倍懲罰**。`pds` 用 cosine 距離**完全不看幅度**, 所以縮小幅度
-不會傷到它, 卻能降低 nmae/mse 的風險。
+**`gene_weights`（按信心縮放）**: 跨細胞株的轉移訊號很弱（實測配對相關性
+中位 0.10, 見 `docs/transfer.md`）**但差異極大**（SMG5 是 0.665）。
+
+均勻的 `shrinkage` 對可靠與不可靠的基因一視同仁, 所以只能在 `pds`（要完整幅度）
+與 `mse`（要保守）之間二選一 —— mock challenge 的掃描確認了這個取捨。
+
+`gene_weights` 給每個基因自己的係數: 守恆的反應用完整幅度保住 pds/fid,
+不守恆的往「不變」拉以救回 mse。見 `data.transfer_confidence`。
 
 **查不到就不動**: 沒有資料的 target（約 29/300）與沒被量到的基因
 （約 59%）一律 fold change = 1。寧可預測「不變」也不要猜錯方向。
@@ -61,11 +65,13 @@ class DeltaLookupModel(PerturbationModel):
         table: DeltaTable | None = None,
         *,
         shrinkage: float = 1.0,
+        gene_weights: np.ndarray | None = None,
         max_abs_log2fc: float = 3.0,
         seed: int = 0,
     ) -> None:
         self.table = table
         self.shrinkage = shrinkage
+        self.gene_weights = gene_weights
         self.max_abs_log2fc = max_abs_log2fc
         self.seed = seed
 
@@ -83,6 +89,12 @@ class DeltaLookupModel(PerturbationModel):
         if self.table is None or key not in self.table.log2fc:
             return np.ones(n_genes, dtype=np.float32)
         lfc = self.table.log2fc[key] * self.shrinkage
+        if self.gene_weights is not None:
+            if self.gene_weights.shape != lfc.shape:
+                raise ValueError(
+                    f"gene_weights 長度 {self.gene_weights.shape} 與基因空間 {lfc.shape} 不符"
+                )
+            lfc = lfc * self.gene_weights
         np.clip(lfc, -self.max_abs_log2fc, self.max_abs_log2fc, out=lfc)
         return np.exp2(lfc).astype(np.float32)
 

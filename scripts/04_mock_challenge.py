@@ -27,6 +27,7 @@ from scipy import sparse
 
 from vcc.contracts import CONTROL_LABEL, PERT_COL, GeneSpace, PredictionRequest
 from vcc.data.delta_table import build_delta_table, perturbation_symbol
+from vcc.data.transfer_confidence import build_gene_confidence
 from vcc.eval.harness import compare, evaluate
 from vcc.models.baselines import ControlSampleModel
 from vcc.models.delta_lookup import DeltaLookupModel
@@ -169,6 +170,21 @@ def main() -> int:
         m = DeltaLookupModel(table, shrinkage=sh, seed=args.seed)
         m.name = f"delta_lookup(λ={sh:g})"
         models.append(m)
+
+    if args.confidence_source is not None:
+        print(f"\n算逐基因轉移信心: {args.k562.name} × {args.confidence_source.name}")
+        for power in args.confidence_power:
+            conf = build_gene_confidence(args.k562, args.confidence_source, gene_space, power=power)
+            info = conf.summary()
+            print(
+                f"  power={power:g}  共同擾動 {info['n_shared_perturbations']:.0f}"
+                f" | 估出 {info['genes_estimated']:.0f} 個基因"
+                f" | r 中位 {info['median_r']:+.3f}"
+                f" | 權重中位 {info['median_weight']:.3f}"
+            )
+            m = DeltaLookupModel(table, gene_weights=conf.weight, seed=args.seed)
+            m.name = f"delta+conf(p={power:g})"
+            models.append(m)
     results = []
     for m in models:
         m.fit([])
