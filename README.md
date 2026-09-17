@@ -189,6 +189,7 @@ exit
 | [`docs/infra_requirements.md`](docs/infra_requirements.md) | 為什麼要這些規格：64 GB RAM 的實測依據、各階段需求 |
 | [`docs/data_inventory.md`](docs/data_inventory.md) | 官方資料盤點、三個 context 的細胞系推定、六個指標 |
 | [`docs/results.md`](docs/results.md) | **每次提交的分數與分析** |
+| [`docs/negative_results.md`](docs/negative_results.md) | **七個被否決的建模想法**，每一個的機制診斷與方法論教訓 |
 | [`docs/decisions.md`](docs/decisions.md) | 每個重大決定一行，附日期與理由 |
 | [`docs/vcc2026_week1.md`](docs/vcc2026_week1.md) | 原始的第一週計畫 |
 
