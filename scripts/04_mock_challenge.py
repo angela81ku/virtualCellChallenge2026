@@ -50,8 +50,14 @@ def build_mock(
     cells_per_target: int,
     n_control: int,
     seed: int,
+    targets: list[str] | None = None,
 ) -> tuple[PredictionRequest, ad.AnnData]:
-    """從 RPE1 單細胞造出 (預測請求, ground truth)。"""
+    """從 holdout 單細胞造出 (預測請求, ground truth)。
+
+    `targets` 給定時就用那份清單, 不隨機抽 —— 給需要控制 panel 組成的實驗用
+    (例如 `06_tf_subset_scores.py` 要讓 TF 佔比貼近官方 panel 的 21%)。
+    指定 targets 時 `n_targets` 被忽略。
+    """
     rng = np.random.default_rng(seed)
     backed = ad.read_h5ad(path, backed="r")
     col = find_pert_column(backed.obs)
@@ -73,9 +79,16 @@ def build_mock(
     # 「模型不會」與「答案本身沒訊號」
     counts = sym[~is_ctrl].value_counts()
     usable = [s for s in counts.index if s in known and counts[s] >= cells_per_target]
-    if len(usable) < n_targets:
-        raise ValueError(f"可用的擾動只有 {len(usable)} 個，不足 {n_targets}")
-    chosen = sorted(rng.choice(usable, n_targets, replace=False))
+    if targets is not None:
+        missing = sorted(set(targets) - set(usable))
+        if missing:
+            raise ValueError(f"指定的 targets 有 {len(missing)} 個不可用, 例如 {missing[:5]}")
+        chosen = sorted(targets)
+        n_targets = len(chosen)
+    else:
+        if len(usable) < n_targets:
+            raise ValueError(f"可用的擾動只有 {len(usable)} 個，不足 {n_targets}")
+        chosen = sorted(rng.choice(usable, n_targets, replace=False))
 
     # 只把需要的列讀進記憶體
     rows, out_labels = [], []

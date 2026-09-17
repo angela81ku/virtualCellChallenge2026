@@ -17,7 +17,7 @@
 baseline 做 reference scaling, 得到與排行榜同尺度的子集分數。
 
     uv run python scripts/06_tf_subset_scores.py \
-        --holdout data/public/h1_hesc_raw_singlecell.h5ad --n-targets 120
+        --holdout /data/public/rpe1_raw_singlecell.h5ad
 
 ⚠️ 需要單細胞 holdout (8-15 GB) 與約 32 GB RAM —— 在雲端機器上跑, 不是本機。
 
@@ -35,11 +35,13 @@ import time
 from importlib import import_module
 from pathlib import Path
 
+import anndata as ad
+import numpy as np
 import polars as pl
 from cell_eval2 import aggregate_metrics_wide, score_metrics
 
 from vcc.contracts import GeneSpace
-from vcc.data.delta_table import build_delta_table
+from vcc.data.delta_table import build_delta_table, perturbation_symbol
 from vcc.data.gene_classes import composition, is_transcription_factor
 from vcc.eval.harness import METRIC_SHORT_NAMES, baseline_reference, evaluate
 from vcc.models.delta_lookup import DeltaLookupModel
@@ -47,6 +49,55 @@ from vcc.models.delta_lookup import DeltaLookupModel
 # build_mock 住在 04 裡。第三個腳本要用的話就該搬進 src/vcc/eval/, 目前兩個, 先借用。
 sys.path.insert(0, str(Path(__file__).parent))
 build_mock = import_module("04_mock_challenge").build_mock
+
+
+def build_panel(
+    path: Path,
+    gene_space: GeneSpace,
+    known: set[str],
+    *,
+    cells_per_target: int,
+    tf_fraction: float,
+    rng: np.random.Generator,
+) -> list[str]:
+    """挑一份 panel: **全部的 TF**, 加上抽到指定比例的非 TF。
+
+    為什麼不用隨機 panel: TF 只佔 holdout 可用擾動的 1.5%, 隨機抽 200 個
+    只會抽到 3 個 TF —— 沒有檢定力。
+
+    為什麼不用 50/50 平衡: `pds` 是 **panel 內排名**, panel 的組成會改變難度。
+    官方 300 個標的裡 TF 佔 20.7%, 所以這裡也對齊到約 21% —— 讓 TF 那些列
+    面對的競爭對手結構跟真實比賽一樣。
+    """
+    backed = ad.read_h5ad(path, backed="r")
+    col = next(
+        (c for c in ("gene", "gene_transcript", "perturbation", "target_gene") if c in backed.obs),
+        backed.obs.columns[0],
+    )
+    canonical = {g.upper(): g for g in gene_space.genes}
+    labels = backed.obs[col].astype(str)
+    sym = labels.map(
+        lambda x: canonical.get(
+            (perturbation_symbol(x) or x).upper(), (perturbation_symbol(x) or x).upper()
+        )
+    )
+    is_ctrl = labels.str.lower().str.contains("non-targeting|control", regex=True)
+    counts = sym[~is_ctrl].value_counts()
+    usable = [s for s in counts.index if s in known and counts[s] >= cells_per_target]
+    del backed
+
+    tf = sorted(s for s in usable if is_transcription_factor(s))
+    non_tf = sorted(s for s in usable if not is_transcription_factor(s))
+    if not tf:
+        raise ValueError("這個 holdout 一個 TF 都沒有, 換一個")
+
+    # n_tf / (n_tf + n_non) = tf_fraction  ->  n_non = n_tf * (1/f - 1)
+    n_non = min(len(non_tf), round(len(tf) * (1.0 / tf_fraction - 1.0)))
+    picked_non = sorted(rng.choice(non_tf, n_non, replace=False).tolist())
+    panel = sorted(tf + picked_non)
+    print(f"  可用擾動 {len(usable):,}  (TF {len(tf)} / 非 TF {len(non_tf):,})")
+    print(f"  panel {len(panel)} 個: TF {len(tf)} ({len(tf) / len(panel):.1%}) + 非 TF {n_non}")
+    return panel
 
 
 def pert_column(frame: pl.DataFrame) -> str:
@@ -87,10 +138,10 @@ def main() -> int:
     )
     ap.add_argument("--k562", type=Path, default=Path("data/public/K562_gwps_raw_bulk.h5ad"))
     ap.add_argument(
-        "--n-targets",
-        type=int,
-        default=120,
-        help="題目大小。要夠大才切得出有意義的 TF 子集 —— TF 只佔約 20%%",
+        "--tf-fraction",
+        type=float,
+        default=0.21,
+        help="panel 裡 TF 的佔比。預設對齊官方 300 個標的的 20.7%%",
     )
     ap.add_argument("--cells-per-target", type=int, default=150)
     ap.add_argument("--n-control", type=int, default=3000)
@@ -104,15 +155,26 @@ def main() -> int:
     table = build_delta_table(args.k562, gene_space)
     print(f"  {len(table):,} 個擾動  {time.time() - t:.1f}s")
 
-    print(f"\n從 {args.holdout.name} 造題")
+    print(f"\n從 {args.holdout.name} 挑 panel")
+    panel = build_panel(
+        args.holdout,
+        gene_space,
+        set(table.log2fc),
+        cells_per_target=args.cells_per_target,
+        tf_fraction=args.tf_fraction,
+        rng=np.random.default_rng(args.seed),
+    )
+
+    print("\n造題")
     request, truth = build_mock(
         args.holdout,
         gene_space,
         set(table.log2fc),
-        n_targets=args.n_targets,
+        n_targets=len(panel),
         cells_per_target=args.cells_per_target,
         n_control=args.n_control,
         seed=args.seed,
+        targets=panel,
     )
 
     print("\n算 baseline 基準線（官方的 0 分點）")
@@ -139,7 +201,7 @@ def main() -> int:
     tf = {t for t in targets if is_transcription_factor(t)}
     non_tf = set(targets) - tf
     print(f"\n題目 {comp['total']} 個標的: TF {len(tf)} / 非 TF {len(non_tf)}")
-    if len(tf) < 8:
+    if len(tf) < 15:
         print("⚠️ TF 太少, 子集分數不可信。加大 --n-targets 再跑一次")
 
     rows = []
