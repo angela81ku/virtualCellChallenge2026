@@ -283,3 +283,83 @@ def test_zero_upregulation_does_not_change_sampled_cells(
     on.fit([])
     # 門檻設到天文數字 -> 實際上補不了任何值 -> 兩者應完全相同
     assert (off.predict(request_).X != on.predict(request_).X).nnz == 0
+
+
+# ── 反應異質性 ──────────────────────────────────────────
+
+
+def test_responder_fraction_default_is_all(table: DeltaTable, request_: PredictionRequest) -> None:
+    """預設 1.0 必須與舊行為位元相同 —— 否則所有先前的 mock 結果都失效。"""
+    a = DeltaLookupModel(table, seed=0)
+    b = DeltaLookupModel(table, responder_fraction=1.0, seed=0)
+    a.fit([])
+    b.fit([])
+    assert (a.predict(request_).X != b.predict(request_).X).nnz == 0
+
+
+def test_responder_fraction_reduces_mean_effect(
+    table: DeltaTable, request_: PredictionRequest
+) -> None:
+    """有反應的細胞變少, 擾動的平均效應應該變小。"""
+    full = DeltaLookupModel(table, responder_fraction=1.0, seed=0)
+    half = DeltaLookupModel(table, responder_fraction=0.5, seed=0)
+    full.fit([])
+    half.fit([])
+    ctrl = np.asarray(request_.basal.X.sum(axis=0)).ravel()
+    ctrl = ctrl / ctrl.sum()
+
+    def effect(pred):
+        p = np.asarray(pred.X.sum(axis=0)).ravel()
+        p = p / p.sum()
+        return np.abs(np.log2((p + 1e-6) / (ctrl + 1e-6)))[table.covered_genes].mean()
+
+    assert effect(half.predict(request_)) < effect(full.predict(request_))
+
+
+def test_responders_keep_full_signal(table: DeltaTable, request_: PredictionRequest) -> None:
+    """跟均勻 shrinkage 的差別: 有反應的細胞拿到**完整**的 fold change, 沒反應的
+    完全不動 —— 而不是每顆都拿到一半。"""
+    m = DeltaLookupModel(table, responder_fraction=0.5, seed=0)
+    m.fit([])
+    pred = m.predict(request_)
+    target = request_.targets[0]
+    rows = np.flatnonzero(pred.obs[PERT_COL].astype(str).to_numpy() == target)
+    f = m.factors(target, N_GENES)
+    down = np.flatnonzero((f < 0.5) & table.covered_genes)[:20]
+    assert down.size > 0
+
+    # 跟原始對照細胞比: 有些細胞在下調基因上總量明顯變少 (responder),
+    # 有些幾乎沒變 (non-responder) —— 應該呈現雙峰而非全部一致
+    basal_mean = np.asarray(request_.basal.X[:, down].sum(axis=1)).ravel().mean()
+    per_cell = np.asarray(pred.X[rows][:, down].sum(axis=1)).ravel()
+    strongly_down = (per_cell < 0.6 * basal_mean).sum()
+    unchanged = (per_cell > 0.85 * basal_mean).sum()
+    assert strongly_down > 0 and unchanged > 0
+
+
+def test_responder_fraction_does_not_change_sampled_cells(
+    table: DeltaTable, request_: PredictionRequest
+) -> None:
+    """挑 responder 用獨立 RNG, 不可以改變抽到哪些對照細胞。"""
+    a = DeltaLookupModel(table, responder_fraction=1.0, seed=0)
+    b = DeltaLookupModel(table, responder_fraction=0.5, seed=0)
+    a.fit([])
+    b.fit([])
+    pa, pb = a.predict(request_), b.predict(request_)
+    # 沒被 delta 碰到的基因 (未覆蓋) 兩邊必須完全一致 -> 證明抽的是同一批細胞
+    unc = ~table.covered_genes
+    assert (pa[:, unc].X != pb[:, unc].X).nnz == 0
+
+
+def test_responder_fraction_satisfies_contract(
+    table: DeltaTable, request_: PredictionRequest
+) -> None:
+    m = DeltaLookupModel(table, responder_fraction=0.4, seed=0)
+    m.fit([])
+    validate_prediction(m.predict(request_), request_)
+
+
+@pytest.mark.parametrize("bad", [0.0, -0.1, 1.5])
+def test_responder_fraction_validated(table: DeltaTable, bad: float) -> None:
+    with pytest.raises(ValueError, match="responder_fraction"):
+        DeltaLookupModel(table, responder_fraction=bad)

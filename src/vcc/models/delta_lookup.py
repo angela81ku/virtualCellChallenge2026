@@ -29,6 +29,29 @@
 **查不到就不動**: 沒有資料的 target（約 29/300）與沒被量到的基因
 （約 59%）一律 fold change = 1。寧可預測「不變」也不要猜錯方向。
 
+## 反應異質性（`responder_fraction`）
+
+真實的 CRISPRi 反應是異質的 —— guide 效率不同、細胞狀態不同, 有些細胞
+反應強、有些幾乎沒反應。把同一個 delta 套到全部 400 顆細胞上, 等於假設
+每顆細胞都被完美 knockdown。
+
+`responder_fraction=0.6` 表示 60% 的細胞套用**完整**的 delta、40% 完全不動。
+
+### 為什麼這跟均勻 shrinkage 不一樣
+
+兩者都讓平均幅度下降, 但:
+
+- **均勻 shrinkage** 把每個基因的 fold change 都拉近 1, 而 counts 是整數,
+  所以小幅度變化被 `round()` 吃掉 —— 實測 λ=0.5 時「意圖 vs 實際」的
+  log2FC 相關性從 0.776 掉到 0.431
+- **反應異質性** 讓有反應的細胞拿到**完整**的 fold change, 訊號不受
+  取整數傷害; 只是有反應的細胞比較少
+
+`pds` 用 cosine 距離**完全不看幅度**, 所以平均幅度下降理論上不傷它,
+但 `mse`/`nmae` 會受益。這是均勻 shrinkage 做不到的取捨。
+
+**預設 1.0（全部細胞都反應）** —— 值不值得要用 mock 量。
+
 ## 零值上調（`allow_zero_upregulation`）
 
 fold change 若只做**乘性**套用, **原本是 0 的基因不管 log2FC 多大都會留在 0** ——
@@ -72,6 +95,7 @@ class DeltaLookupModel(PerturbationModel):
         shrinkage: float = 1.0,
         gene_weights: np.ndarray | None = None,
         max_abs_log2fc: float = 3.0,
+        responder_fraction: float = 1.0,
         allow_zero_upregulation: bool = False,
         min_added_counts: float = 0.05,
         seed: int = 0,
@@ -80,6 +104,9 @@ class DeltaLookupModel(PerturbationModel):
         self.shrinkage = shrinkage
         self.gene_weights = gene_weights
         self.max_abs_log2fc = max_abs_log2fc
+        if not 0.0 < responder_fraction <= 1.0:
+            raise ValueError(f"responder_fraction 要在 (0, 1] 之間, 收到 {responder_fraction}")
+        self.responder_fraction = responder_fraction
         self.allow_zero_upregulation = allow_zero_upregulation
         self.min_added_counts = min_added_counts
         self.seed = seed
@@ -117,6 +144,8 @@ class DeltaLookupModel(PerturbationModel):
         # 補值用**獨立的** RNG —— 否則開關這個選項會改變後續 target 抽到哪些細胞,
         # A/B 比較時差異裡就混進了「抽到不同細胞」的雜訊。
         add_rng = np.random.default_rng(self.seed + 1_000_003)
+        # 同理: 挑「哪些細胞有反應」也要獨立的 RNG
+        resp_rng = np.random.default_rng(self.seed + 2_000_003)
         basal = sparse.csr_matrix(request.basal.X)
         n_genes = basal.shape[1]
 
@@ -135,12 +164,10 @@ class DeltaLookupModel(PerturbationModel):
 
             f = self.factors(target, n_genes)
             if not np.allclose(f, 1.0):
-                # 乘上每個基因自己的係數, 再取整數
-                block = block.multiply(f[None, :]).tocsr()
-                block.data = np.rint(block.data).astype(np.float32)
-                block.eliminate_zeros()
+                responders = self._pick_responders(k, resp_rng)
+                block = self._apply_factors(block, f, responders)
                 if proportions is not None:
-                    block = self._add_zero_upregulation(block, f, proportions, add_rng)
+                    block = self._add_zero_upregulation(block, f, proportions, add_rng, responders)
 
             self._cap_library_size(block)
             blocks.append(block)
@@ -155,12 +182,38 @@ class DeltaLookupModel(PerturbationModel):
         var = pd.DataFrame(index=list(request.gene_space.genes))
         return ad.AnnData(X, obs=obs, var=var)
 
+    def _pick_responders(self, n_cells: int, rng: np.random.Generator) -> np.ndarray:
+        """哪些細胞對這次 knockdown 有反應。至少留一顆, 否則這個擾動毫無訊號。"""
+        if self.responder_fraction >= 1.0:
+            return np.ones(n_cells, dtype=bool)
+        mask = rng.random(n_cells) < self.responder_fraction
+        if not mask.any():
+            mask[rng.integers(n_cells)] = True
+        return mask
+
+    @staticmethod
+    def _apply_factors(
+        block: sparse.csr_matrix, factors: np.ndarray, responders: np.ndarray
+    ) -> sparse.csr_matrix:
+        """只對有反應的細胞乘上係數, 沒反應的原封不動。"""
+        if responders.all():
+            out = block.multiply(factors[None, :]).tocsr()
+        else:
+            scale = np.where(responders[:, None], 1.0, 0.0)
+            hit = block.multiply(factors[None, :]).multiply(scale)
+            miss = block.multiply(1.0 - scale)
+            out = (hit + miss).tocsr()
+        out.data = np.rint(out.data).astype(np.float32)
+        out.eliminate_zeros()
+        return out
+
     def _add_zero_upregulation(
         self,
         block: sparse.csr_matrix,
         factors: np.ndarray,
         proportions: np.ndarray,
         rng: np.random.Generator,
+        responders: np.ndarray | None = None,
     ) -> sparse.csr_matrix:
         """對 factor>1 的基因, 在該細胞原本是 0 的位置補上 Poisson 抽樣的 counts。
 
@@ -182,6 +235,8 @@ class DeltaLookupModel(PerturbationModel):
         rates = np.outer(lib, proportions[cols] * gain[cols])
         drawn = rng.poisson(rates).astype(np.float32)
         drawn[dense_existing > 0] = 0.0  # 原本就有值的交給乘法處理
+        if responders is not None and not responders.all():
+            drawn[~responders] = 0.0  # 沒反應的細胞不該冒出新的 counts
         if not drawn.any():
             return block
 
