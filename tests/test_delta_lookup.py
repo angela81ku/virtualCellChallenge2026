@@ -8,6 +8,7 @@ import anndata as ad
 import numpy as np
 import pandas as pd
 import pytest
+from scipy import sparse
 
 from vcc.contracts import (
     CONTROL_LABEL,
@@ -363,3 +364,65 @@ def test_responder_fraction_satisfies_contract(
 def test_responder_fraction_validated(table: DeltaTable, bad: float) -> None:
     with pytest.raises(ValueError, match="responder_fraction"):
         DeltaLookupModel(table, responder_fraction=bad)
+
+
+# ── 隨機取整 ────────────────────────────────────────────
+
+
+def test_stochastic_rounding_default_is_off(table: DeltaTable, request_: PredictionRequest) -> None:
+    """預設必須與舊行為位元相同 —— 否則所有先前的 mock 結果都失效。"""
+    a = DeltaLookupModel(table, seed=0)
+    b = DeltaLookupModel(table, stochastic_rounding=False, seed=0)
+    a.fit([])
+    b.fit([])
+    assert (a.predict(request_).X != b.predict(request_).X).nnz == 0
+
+
+def test_stochastic_rounding_keeps_integers(table: DeltaTable, request_: PredictionRequest) -> None:
+    """提交檔必須是非負整數 —— 隨機取整不能破壞這一點。"""
+    model = DeltaLookupModel(table, stochastic_rounding=True, seed=0)
+    model.fit([])
+    data = sparse.csr_matrix(model.predict(request_).X).data
+    assert np.all(data >= 0)
+    assert np.array_equal(data, np.rint(data))
+
+
+def test_stochastic_rounding_preserves_expectation(table: DeltaTable) -> None:
+    """隨機取整不應該有系統性偏誤, `np.rint` 有。
+
+    構造一個每格都是 x.5 的情形: rint 會**全部**進位 (banker's rounding 之外的
+    numpy 行為是往偶數靠), 隨機取整則期望值守恆。這是整個想法的根據 ——
+    真實資料裡低 count 基因的小幅 fold change 會被確定性取整整批抹掉。
+    """
+    block = sparse.csr_matrix(np.full((400, 50), 3.0, dtype=np.float32))
+    factors = np.full(50, 1.15, dtype=np.float32)  # 3 * 1.15 = 3.45
+    responders = np.ones(400, dtype=bool)
+
+    det = DeltaLookupModel._apply_factors(block.copy(), factors, responders)
+    sto = DeltaLookupModel._apply_factors(
+        block.copy(), factors, responders, np.random.default_rng(0)
+    )
+    want = 3.45
+    assert det.data.mean() == 3.0  # 確定性取整: 效應完全消失
+    assert abs(sto.data.mean() - want) < 0.02  # 隨機取整: 期望值守恆
+
+
+def test_stochastic_rounding_does_not_change_sampled_cells(
+    table: DeltaTable, request_: PredictionRequest
+) -> None:
+    """開啟它不可以改變抽到哪些對照細胞或哪些細胞有反應。
+
+    用 factor 全 1 的 target 檢查: 這種 target 走不到 `_apply_factors`,
+    所以兩邊的 `rng` 狀態必須一致, 抽到的細胞才會相同。
+    """
+    off = DeltaLookupModel(table, seed=0)
+    on = DeltaLookupModel(table, stochastic_rounding=True, seed=0)
+    off.fit([])
+    on.fit([])
+    a, b = off.predict(request_), on.predict(request_)
+    unknown = [t for t in request_.targets if t.upper() not in table.log2fc]
+    if not unknown:
+        pytest.skip("這個 fixture 的 target 全都查得到, 無法用這個方式檢查")
+    mask_a = a.obs[PERT_COL].isin(unknown).to_numpy()
+    mask_b = b.obs[PERT_COL].isin(unknown).to_numpy()
+    assert (sparse.csr_matrix(a.X)[mask_a] != sparse.csr_matrix(b.X)[mask_b]).nnz == 0

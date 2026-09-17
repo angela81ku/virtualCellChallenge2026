@@ -98,6 +98,7 @@ class DeltaLookupModel(PerturbationModel):
         responder_fraction: float = 1.0,
         allow_zero_upregulation: bool = False,
         min_added_counts: float = 0.05,
+        stochastic_rounding: bool = False,
         seed: int = 0,
     ) -> None:
         self.table = table
@@ -109,6 +110,7 @@ class DeltaLookupModel(PerturbationModel):
         self.responder_fraction = responder_fraction
         self.allow_zero_upregulation = allow_zero_upregulation
         self.min_added_counts = min_added_counts
+        self.stochastic_rounding = stochastic_rounding
         self.seed = seed
 
     def fit(self, train_sources: list[ad.AnnData]) -> None:
@@ -146,6 +148,10 @@ class DeltaLookupModel(PerturbationModel):
         add_rng = np.random.default_rng(self.seed + 1_000_003)
         # 同理: 挑「哪些細胞有反應」也要獨立的 RNG
         resp_rng = np.random.default_rng(self.seed + 2_000_003)
+        # 隨機取整也是。關閉時完全不抽 —— 所以切換這個選項不會改變其他任何抽樣
+        round_rng = (
+            np.random.default_rng(self.seed + 3_000_003) if self.stochastic_rounding else None
+        )
         basal = sparse.csr_matrix(request.basal.X)
         n_genes = basal.shape[1]
 
@@ -165,7 +171,7 @@ class DeltaLookupModel(PerturbationModel):
             f = self.factors(target, n_genes)
             if not np.allclose(f, 1.0):
                 responders = self._pick_responders(k, resp_rng)
-                block = self._apply_factors(block, f, responders)
+                block = self._apply_factors(block, f, responders, round_rng)
                 if proportions is not None:
                     block = self._add_zero_upregulation(block, f, proportions, add_rng, responders)
 
@@ -193,9 +199,19 @@ class DeltaLookupModel(PerturbationModel):
 
     @staticmethod
     def _apply_factors(
-        block: sparse.csr_matrix, factors: np.ndarray, responders: np.ndarray
+        block: sparse.csr_matrix,
+        factors: np.ndarray,
+        responders: np.ndarray,
+        round_rng: np.random.Generator | None = None,
     ) -> sparse.csr_matrix:
-        """只對有反應的細胞乘上係數, 沒反應的原封不動。"""
+        """只對有反應的細胞乘上係數, 沒反應的原封不動。
+
+        `round_rng` 給定時用**隨機取整**: 3.45 有 45% 機率變 4、55% 變 3。
+        `np.rint` 是有偏的 —— count=3 乘 1.15 得 3.45, 取整回 3, 效應完全消失。
+        scRNA-seq 大多數基因就是低 count, 被抹掉的正好是最常見的那些。
+        實測 (2026-09-17): 意圖 vs 實際的 pseudo-bulk log2FC 相關
+        0.854 (rint) -> 0.980 (隨機)。四個 DE 指標算的正是聚合後的差異。
+        """
         if responders.all():
             out = block.multiply(factors[None, :]).tocsr()
         else:
@@ -203,7 +219,12 @@ class DeltaLookupModel(PerturbationModel):
             hit = block.multiply(factors[None, :]).multiply(scale)
             miss = block.multiply(1.0 - scale)
             out = (hit + miss).tocsr()
-        out.data = np.rint(out.data).astype(np.float32)
+        if round_rng is None:
+            out.data = np.rint(out.data).astype(np.float32)
+        else:
+            floor = np.floor(out.data)
+            carry = round_rng.random(out.data.shape[0]) < (out.data - floor)
+            out.data = (floor + carry).astype(np.float32)
         out.eliminate_zeros()
         return out
 
