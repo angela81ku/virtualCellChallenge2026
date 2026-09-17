@@ -76,11 +76,22 @@ def test_rejects_too_few_perturbations(synthetic) -> None:
         build_gene_imputer(teacher, covered, fit_perturbations=sorted(teacher)[:5], k=5)
 
 
-def test_min_abs_r_zeroes_weak_neighbours(synthetic) -> None:
+def test_ridge_suppresses_spurious_neighbours(synthetic) -> None:
+    """從幾千個候選挑前 k 名必然混進假鄰居（多重比較）。真鄰居的係數
+    必須明顯大於那些假的, 否則噪音會被原封不動加進預測。"""
     teacher, covered, _ = synthetic
-    strict = build_gene_imputer(teacher, covered, k=20, min_abs_r=0.99)
-    loose = build_gene_imputer(teacher, covered, k=20, min_abs_r=0.0)
-    assert (strict.weights == 0).sum() > (loose.weights == 0).sum()
+    imp = build_gene_imputer(teacher, covered, k=5)
+    # 合成資料裡, 第 i 個待補基因的真鄰居就是第 i 個已覆蓋基因
+    real = imp.neighbours[0] == 0
+    assert real.any()
+    assert np.abs(imp.weights[0][real]).max() > 3 * np.abs(imp.weights[0][~real]).max()
+
+
+def test_stronger_ridge_shrinks_coefficients(synthetic) -> None:
+    teacher, covered, _ = synthetic
+    weak = build_gene_imputer(teacher, covered, k=20, ridge_alpha=0.1)
+    strong = build_gene_imputer(teacher, covered, k=20, ridge_alpha=1000.0)
+    assert np.abs(strong.weights).mean() < np.abs(weak.weights).mean()
 
 
 def test_unmeasured_genes_are_left_alone(synthetic) -> None:

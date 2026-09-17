@@ -16,10 +16,14 @@
 18,080 個基因 × 150 個擾動）。對每個未覆蓋的基因 u:
 
 1. 在老師資料裡, 算 u 與每個已覆蓋基因 c 在各擾動之間的相關係數
-2. 取相關性最強的 k 個當鄰居
-3. 用最小平方擬合一個尺度, 讓鄰居的加權平均能還原 u 的實際幅度
+2. 取相關性最強的 k 個當鄰居（候選很多, 所以這一步一定會挑進假鄰居）
+3. 對這 k 個鄰居解 **ridge 回歸**, 得到係數
 
-推論時: `log2fc[u] = scale_u × Σ w_c · log2fc[c]`
+推論時: `log2fc[u] = Σ β_c · log2fc[c]`
+
+第 3 步用 ridge 而不是直接拿相關係數當權重, 是因為第 2 步是從幾千個候選裡
+挑前 k 名 —— 純隨機也能挑出 |r|≈0.4 的假鄰居（多重比較）, 拿相關係數當權重
+等於把那些噪音原封不動加進預測。ridge 會依它們對殘差的實際貢獻壓低係數。
 
 **這是一個真的從資料學出來的元件**, 不是規則。所以它的驗證必須用
 holdout 的擾動（`fit_perturbations` / 測試擾動要分開）, 否則就是在自我應驗。
@@ -51,7 +55,7 @@ class GeneImputer:
     """(n_targets, k) 每個目標基因的鄰居索引（都是已覆蓋的基因）。"""
 
     weights: np.ndarray
-    """(n_targets, k) 對應的權重, 已含尺度校正。"""
+    """(n_targets, k) ridge 回歸解出的係數。"""
 
     source: str
     n_fit_perturbations: int
@@ -79,7 +83,7 @@ def build_gene_imputer(
     *,
     fit_perturbations: list[str] | None = None,
     k: int = 30,
-    min_abs_r: float = 0.15,
+    ridge_alpha: float = 1.0,
     source: str = "?",
 ) -> GeneImputer:
     """從老師資料學出「已覆蓋基因 → 未覆蓋基因」的對應。
@@ -88,6 +92,9 @@ def build_gene_imputer(
     `covered` 是 delta 查表真的有值的基因遮罩。
     `fit_perturbations` 限定只用哪些擾動來學 —— **驗證時務必傳入**, 否則
     測試用的擾動會洩漏進對應關係裡。
+
+    `ridge_alpha` 是正則化強度。H1 只有 150 個擾動而候選鄰居有數千個,
+    挑前 k 名必然混進假鄰居, 所以正則化是必要的而不是可選的。
     """
     names = sorted(teacher) if fit_perturbations is None else sorted(fit_perturbations)
     missing = [n for n in names if n not in teacher]
@@ -109,22 +116,20 @@ def build_gene_imputer(
 
     k = min(k, src.size)
     order = np.argsort(-np.abs(corr), axis=1)[:, :k]
-    rows = np.arange(len(dst))[:, None]
-    r = corr[rows, order]
-    r[np.abs(r) < min_abs_r] = 0.0
-
-    # 用鄰居的加權平均擬合實際幅度: scale = <y, ŷ> / <ŷ, ŷ>
     neigh_idx = src[order]
-    raw = np.einsum("pnk,nk->pn", mat[:, neigh_idx], r)
-    y = mat[:, dst]
-    num = (y * raw).sum(axis=0)
-    den = (raw * raw).sum(axis=0)
-    scale = np.divide(num, den, out=np.zeros_like(num), where=den > 1e-9)
+
+    # 逐基因解 ridge: β = (XᵀX + αI)⁻¹ Xᵀy
+    X = np.transpose(mat[:, neigh_idx], (1, 0, 2))  # (待補, 擾動, k)
+    y = mat[:, dst].T[:, :, None]  # (待補, 擾動, 1)
+    xtx = np.einsum("npk,npj->nkj", X, X)
+    xty = np.einsum("npk,npj->nkj", X, y)[:, :, 0]
+    xtx += ridge_alpha * np.eye(k, dtype=xtx.dtype)[None, :, :]
+    beta = np.linalg.solve(xtx, xty[:, :, None])[:, :, 0]
 
     return GeneImputer(
         targets=dst,
         neighbours=neigh_idx,
-        weights=(r * scale[:, None]).astype(np.float32),
+        weights=beta.astype(np.float32),
         source=source,
         n_fit_perturbations=len(names),
     )
