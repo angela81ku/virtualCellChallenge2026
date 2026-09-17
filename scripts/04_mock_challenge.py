@@ -166,6 +166,16 @@ def main() -> int:
         help="delta 的縮放係數, 可給多個做掃描",
     )
     ap.add_argument(
+        "--stochastic-rounding",
+        action="store_true",
+        help="額外跑一個用隨機取整的 delta_lookup, 與 rint 版並排比較",
+    )
+    ap.add_argument(
+        "--skip-control-sample",
+        action="store_true",
+        help="不跑 control_sample 基線, 省一次評估的時間",
+    )
+    ap.add_argument(
         "--confidence-source",
         type=Path,
         help="第二條細胞株的 pseudo-bulk, 用來算逐基因轉移信心",
@@ -202,10 +212,17 @@ def main() -> int:
     base = baseline_reference(truth)
     print(f"  完成 {time.time() - t:.0f}s")
 
-    models: list = [ControlSampleModel(seed=args.seed)]
+    models: list = [] if args.skip_control_sample else [ControlSampleModel(seed=args.seed)]
     for sh in args.shrinkage:
         m = DeltaLookupModel(table, shrinkage=sh, seed=args.seed)
         m.name = f"delta_lookup(λ={sh:g})"
+        models.append(m)
+
+    if args.stochastic_rounding:
+        # 同一個 seed, 而且取整用的是獨立 RNG —— 所以與上面的 λ=1 版
+        # 抽到完全相同的細胞。兩者的差異只來自取整方式。
+        m = DeltaLookupModel(table, stochastic_rounding=True, seed=args.seed)
+        m.name = "delta+隨機取整"
         models.append(m)
 
     if args.confidence_source is not None:
