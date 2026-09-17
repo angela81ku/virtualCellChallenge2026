@@ -28,7 +28,7 @@ from scipy import sparse
 from vcc.contracts import CONTROL_LABEL, PERT_COL, GeneSpace, PredictionRequest
 from vcc.data.delta_table import build_delta_table, perturbation_symbol
 from vcc.data.transfer_confidence import build_gene_confidence
-from vcc.eval.harness import compare, evaluate
+from vcc.eval.harness import baseline_reference, compare, evaluate
 from vcc.models.baselines import ControlSampleModel
 from vcc.models.delta_lookup import DeltaLookupModel
 
@@ -184,6 +184,11 @@ def main() -> int:
         seed=args.seed,
     )
 
+    print("\n算 baseline 基準線（官方的 0 分點，約 40 秒，只算一次）")
+    t = time.time()
+    base = baseline_reference(truth)
+    print(f"  完成 {time.time() - t:.0f}s")
+
     models: list = [ControlSampleModel(seed=args.seed)]
     for sh in args.shrinkage:
         m = DeltaLookupModel(table, shrinkage=sh, seed=args.seed)
@@ -211,17 +216,25 @@ def main() -> int:
         pred = m.predict(request)
         dt_p = time.time() - t
         t = time.time()
-        res = evaluate(pred, truth, context=request.context, model=m.name)
+        res = evaluate(pred, truth, context=request.context, model=m.name, baseline=base)
         results.append(res)
-        print(f"\n{m.name}: 預測 {dt_p:.1f}s / 評估 {time.time() - t:.0f}s")
-        for k, v in res.short().items():
+        ov = res.overall
+        print(
+            f"\n{m.name}: 預測 {dt_p:.1f}s / 評估 {time.time() - t:.0f}s   overall {ov:+.4f}"
+            if ov is not None
+            else ""
+        )
+        for k, v in res.scored_metrics().items():
             print(f"    {k:6s} {v:+.4f}")
         del pred
         gc.collect()
 
-    print("\n=== 並排比較（原始值，未經 reference scaling）===")
+    print("\n=== 並排比較（baseline-relative，與排行榜同尺度）===")
     with pl.Config(tbl_width_chars=150, tbl_cols=-1):
-        print(compare(results))
+        print(compare(results).sort("overall", descending=True))
+    print("\n=== 原始指標值（診斷用）===")
+    with pl.Config(tbl_width_chars=150, tbl_cols=-1):
+        print(compare(results, scaled=False))
     return 0
 
 

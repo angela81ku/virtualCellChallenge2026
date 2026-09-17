@@ -22,7 +22,14 @@ from pathlib import Path
 import anndata as ad
 import numpy as np
 import polars as pl
-from cell_eval2 import EvalConfig, aggregate_metrics, compute_metrics
+from cell_eval2 import (
+    EvalConfig,
+    aggregate_metrics,
+    aggregate_metrics_wide,
+    build_generic_baseline,
+    compute_metrics,
+    score_metrics,
+)
 from scipy import sparse
 
 from vcc.contracts import CONTROL_LABEL, PERT_COL
@@ -69,6 +76,16 @@ def attach_controls(pred: ad.AnnData, real: ad.AnnData, *, pert_col: str = PERT_
     return merged
 
 
+def baseline_reference(real: ad.AnnData, config: EvalConfig | None = None):
+    """算出「對每個擾動都預測 context 平均譜」的那條基準線, 也就是官方的 0 分點。
+
+    很慢 (小規模 mock 約 40 秒), 而且**同一份 ground truth 只需要算一次** ——
+    把回傳值傳給 `evaluate(..., baseline=...)` 重複使用。
+    """
+    cfg = config if config is not None else official_config()
+    return build_generic_baseline(real, config=cfg)
+
+
 @dataclass
 class EvalResult:
     """一次評估的完整結果。"""
@@ -77,11 +94,35 @@ class EvalResult:
     """長格式 (perturbation, metric, value) —— 錯誤分析的主要素材。"""
 
     aggregate: pl.DataFrame
-    """每個指標在整個 panel 上的聚合值。"""
+    """每個指標在整個 panel 上的聚合值（原始尺度）。"""
+
+    scored: pl.DataFrame | None = None
+    """相對 baseline 的分數, 與排行榜同尺度。需要傳入 `baseline`。"""
 
     context: str | None = None
     model: str | None = None
     meta: dict[str, object] = field(default_factory=dict)
+
+    @property
+    def overall(self) -> float | None:
+        """六個指標的未加權平均, 對應排行榜的 Overall。沒有 baseline 就是 None。
+
+        **這是唯一該拿來比較模型的數字。** 六個原始值方向不同、尺度不同,
+        用肉眼比較會得出錯誤結論。
+        """
+        if self.scored is None:
+            return None
+        row = self.scored.filter(pl.col("metric") == "avg_score")
+        return float(row["from_baseline"][0]) if row.height else None
+
+    def scored_metrics(self) -> dict[str, float]:
+        """逐指標的 baseline-relative 分數, 用短名。"""
+        if self.scored is None:
+            return {}
+        vals = dict(zip(self.scored["metric"], self.scored["from_baseline"], strict=True))
+        return {
+            short: float(vals[full]) for full, short in METRIC_SHORT_NAMES.items() if full in vals
+        }
 
     def short(self) -> dict[str, float]:
         """六個計分指標的聚合值, 用短名。缺的指標不會出現在結果裡。"""
@@ -108,11 +149,12 @@ def evaluate(
     model: str | None = None,
     config: EvalConfig | None = None,
     auto_attach_controls: bool = True,
+    baseline: object | None = None,
 ) -> EvalResult:
     """用官方 vcc2026 profile 評估一次預測。
 
-    回傳原始指標值 (未經 reference scaling)。要換算成官方那個
-    「0 = context 平均譜、1 = 真實重複實驗」的尺度, 見 `reference_points()`。
+    傳入 `baseline`（來自 `baseline_reference()`）就會一併算出
+    **與排行榜同尺度**的分數與 `overall` —— 那是唯一該拿來比較模型的數字。
     """
     cfg = config if config is not None else official_config()
     pred_ad = ad.read_h5ad(pred) if isinstance(pred, Path) else pred
@@ -122,9 +164,13 @@ def evaluate(
         pred_ad = attach_controls(pred_ad, real_ad, pert_col=cfg.pert_col)
 
     per_pert = compute_metrics(pred_ad, real_ad, config=cfg)
+    scored = None
+    if baseline is not None:
+        scored = score_metrics(aggregate_metrics_wide(per_pert), baseline.agg)  # type: ignore[attr-defined]
     return EvalResult(
         per_pert=per_pert,
         aggregate=aggregate_metrics(per_pert),
+        scored=scored,
         context=context,
         model=model,
         meta={
@@ -136,12 +182,22 @@ def evaluate(
     )
 
 
-def compare(results: list[EvalResult]) -> pl.DataFrame:
-    """多個實驗並排比較。輸出可直接貼進 PR。"""
+def compare(results: list[EvalResult], *, scaled: bool = True) -> pl.DataFrame:
+    """多個實驗並排比較。輸出可直接貼進 PR。
+
+    有 baseline 時預設輸出**與排行榜同尺度**的分數並附上 `overall`;
+    `scaled=False` 則輸出原始指標值。
+    """
     rows = []
     for r in results:
-        row: dict[str, object] = {"model": r.model or "?", "context": r.context or "?"}
-        row.update(r.short())
+        row: dict[str, object] = {"model": r.model or "?"}
+        use_scaled = scaled and r.scored is not None
+        if use_scaled:
+            row["overall"] = r.overall
+            row.update(r.scored_metrics())
+        else:
+            row["context"] = r.context or "?"
+            row.update(r.short())
         rows.append(row)
     return pl.DataFrame(rows)
 
