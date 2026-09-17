@@ -25,8 +25,19 @@
 **這是 zero-shot 時唯一拿得到的 context 資訊**, 因為官方會給目標 context
 的對照細胞。
 
-`α_g=1, β_g=γ_g=δ_g=0` 就退化成現行的「直接照抄」, 所以只要學到任何東西
-就該贏過它。這個性質有測試鎖住。
+`α_g=1, β_g=γ_g=δ_g=0` 就退化成現行的「直接照抄」。這個性質有測試鎖住。
+
+## ⚠️ 為什麼一定要 `preserve_magnitude`
+
+最小平方在相關性只有 r≈0.10 時的**正確**答案是「把效應縮到約 0.1 倍」——
+實測 α 中位數 0.130、99.2% 的基因 α<0.5。但那會摧毀分數:
+`pds` 完全不看幅度, 而 counts 是整數, 均勻縮小會讓小幅度變化被 `round()`
+吃光（λ 掃描已經證實）。
+
+**模型最佳化的是 log2FC 的 MSE, 比賽問的卻是方向。** 所以
+`preserve_magnitude=True`（預設）會把適應後的效應重新正規化回原本的幅度,
+只保留模型學到的**相對**差異（哪些基因轉移得多、基線如何調節）,
+丟掉那個有害的全域縮放。
 
 ## 逐基因而非全域
 
@@ -70,16 +81,29 @@ class ContextAdapter:
         }
 
     def adapt(
-        self, effect: np.ndarray, base_source: np.ndarray, base_target: np.ndarray
+        self,
+        effect: np.ndarray,
+        base_source: np.ndarray,
+        base_target: np.ndarray,
+        *,
+        preserve_magnitude: bool = True,
     ) -> np.ndarray:
         """把來源線的效應改寫成目標 context 的效應。
 
         沒擬合到的基因原封不動 —— 沒有根據就不要亂改。
+        `preserve_magnitude` 見類別說明: 關掉會讓最小平方的全域縮放摧毀 `pds`。
         """
         delta = np.nan_to_num(base_target - base_source, nan=0.0)
         e = np.nan_to_num(effect, nan=0.0)
         a, b, g, d = (self.coefficients[:, i] for i in range(N_FEATURES))
         out = a * e + b * delta + g * e * delta + d
+
+        if preserve_magnitude:
+            m = self.fitted & (np.abs(e) > 1e-6)
+            if m.any():
+                scale = np.abs(e[m]).mean() / max(float(np.abs(out[m]).mean()), 1e-9)
+                out = out * scale
+
         return np.where(self.fitted, out, e).astype(np.float32)
 
 
