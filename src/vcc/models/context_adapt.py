@@ -1,0 +1,145 @@
+"""學「擾動效應如何隨細胞株改變」, 而不是假設它守恆。
+
+## 為什麼需要這個
+
+六個「在 K562 查表上做事後調整」的想法全部失敗（見 `docs/results.md`）,
+瓶頸都是同一個數字: 跨細胞株的轉移只有 r≈0.09–0.12。
+
+那些方法的共同假設是**效應守恆** —— 把 K562 量到的 fold change 直接搬到
+目標 context。但這正是比賽說它不成立的地方:
+
+> two contexts might respond differently to the same knockout,
+> **which is the point of the Challenge**
+
+## 模型
+
+四條細胞株（K562 / RPE1 / Jurkat / HepG2）共用 ~2,000 個 essential 擾動,
+展開成 12 個有序配對。對每個基因 g, 用所有配對的資料擬合:
+
+    effect_Y[p,g]  ≈  α_g · effect_X[p,g]
+                   +  β_g · Δbase[g]
+                   +  γ_g · effect_X[p,g] · Δbase[g]
+                   +  δ_g
+
+其中 `Δbase[g] = baseline_Y[g] − baseline_X[g]`（log1p CPM 之差）——
+**這是 zero-shot 時唯一拿得到的 context 資訊**, 因為官方會給目標 context
+的對照細胞。
+
+`α_g=1, β_g=γ_g=δ_g=0` 就退化成現行的「直接照抄」, 所以只要學到任何東西
+就該贏過它。這個性質有測試鎖住。
+
+## 逐基因而非全域
+
+每個基因有 12 × ~2,000 = 約 24,000 個訓練樣本、4 個參數 —— 非常充足。
+逐基因是必要的: 核心機器的反應在細胞株間守恆（α 接近 1）, 細胞類型專一的
+基因則否（α 接近 0）, 用單一組全域係數會把兩者平均掉。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from vcc.data.cell_lines import CellLineData
+
+N_FEATURES = 4  # effect_X, Δbase, 交互作用, 截距
+
+
+@dataclass
+class ContextAdapter:
+    """逐基因的 context 適應係數。"""
+
+    coefficients: np.ndarray
+    """(n_genes, 4) 依序為 α（效應）、β（基線差）、γ（交互）、δ（截距）。"""
+
+    fitted: np.ndarray
+    """布林遮罩: 哪些基因真的擬合過。其餘退化成直接照抄。"""
+
+    n_pairs: int
+    n_perturbations: int
+    lines: tuple[str, ...]
+
+    def summary(self) -> dict[str, float]:
+        a = self.coefficients[self.fitted]
+        return {
+            "genes_fitted": float(self.fitted.sum()),
+            "median_alpha": float(np.median(a[:, 0])),
+            "frac_alpha_below_half": float((a[:, 0] < 0.5).mean()),
+            "median_abs_gamma": float(np.median(np.abs(a[:, 2]))),
+        }
+
+    def adapt(
+        self, effect: np.ndarray, base_source: np.ndarray, base_target: np.ndarray
+    ) -> np.ndarray:
+        """把來源線的效應改寫成目標 context 的效應。
+
+        沒擬合到的基因原封不動 —— 沒有根據就不要亂改。
+        """
+        delta = np.nan_to_num(base_target - base_source, nan=0.0)
+        e = np.nan_to_num(effect, nan=0.0)
+        a, b, g, d = (self.coefficients[:, i] for i in range(N_FEATURES))
+        out = a * e + b * delta + g * e * delta + d
+        return np.where(self.fitted, out, e).astype(np.float32)
+
+
+def fit_context_adapter(
+    lines: list[CellLineData],
+    *,
+    perturbations: list[str],
+    genes: np.ndarray,
+    ridge_alpha: float = 1.0,
+) -> ContextAdapter:
+    """用所有有序配對擬合逐基因的適應係數。
+
+    `perturbations` 與 `genes` 要先取所有線的交集（見 `cell_lines` 的
+    `shared_perturbations` / `shared_genes`）。
+    """
+    if len(lines) < 2:
+        raise ValueError(f"至少要兩條細胞株, 收到 {len(lines)}")
+    if len(perturbations) < 50:
+        raise ValueError(f"共同擾動太少: {len(perturbations)}")
+
+    n_genes = len(genes)
+    idx = np.flatnonzero(genes)
+    stacks = {ln.name: np.stack([ln.log2fc[p] for p in perturbations])[:, idx] for ln in lines}
+
+    xs: list[np.ndarray] = []
+    ys: list[np.ndarray] = []
+    for src in lines:
+        for tgt in lines:
+            if src.name == tgt.name:
+                continue
+            e = stacks[src.name]
+            y = stacks[tgt.name]
+            delta = np.nan_to_num(tgt.baseline[idx] - src.baseline[idx], nan=0.0)
+            d = np.broadcast_to(delta, e.shape)
+            xs.append(np.stack([e, d, e * d, np.ones_like(e)], axis=-1))
+            ys.append(y)
+
+    X = np.concatenate(xs, axis=0)  # (樣本, 基因, 4)
+    Y = np.concatenate(ys, axis=0)  # (樣本, 基因)
+    ok = np.isfinite(Y) & np.isfinite(X).all(axis=-1)
+    X = np.where(ok[..., None], X, 0.0)
+    Y = np.where(ok, Y, 0.0)
+
+    # 逐基因解 ridge, 全部向量化
+    xtx = np.einsum("sgf,sgh->gfh", X, X)
+    xty = np.einsum("sgf,sg->gf", X, Y)
+    xtx += ridge_alpha * np.eye(N_FEATURES)[None, :, :]
+    beta = np.linalg.solve(xtx, xty[:, :, None])[:, :, 0]
+
+    coef = np.zeros((n_genes, N_FEATURES), dtype=np.float32)
+    coef[:, 0] = 1.0  # 沒擬合到的退化成直接照抄
+    fitted = np.zeros(n_genes, dtype=bool)
+    enough = ok.sum(axis=0) >= 50
+    coef[idx[enough]] = beta[enough].astype(np.float32)
+    fitted[idx[enough]] = True
+
+    return ContextAdapter(
+        coefficients=coef,
+        fitted=fitted,
+        n_pairs=len(xs),
+        n_perturbations=len(perturbations),
+        lines=tuple(ln.name for ln in lines),
+    )
