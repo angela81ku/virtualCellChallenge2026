@@ -27,6 +27,22 @@
 
 `α_g=1, β_g=γ_g=δ_g=0` 就退化成現行的「直接照抄」。這個性質有測試鎖住。
 
+## ⚠️ 為什麼預設只用會隨擾動變動的項
+
+完整模型有兩個**與擾動無關**的項: `β_g·Δbase[g]` 和截距 `δ_g`。
+對同一個目標 context, 它們對每個擾動都是同一個常數, 所以會給 300 個擾動的
+效應向量加上同一大塊共同成分 —— 而 `pds` 是用 cosine 距離**互相比較**擾動,
+共同成分會讓它們彼此變像, 辨別力直接崩掉。
+
+實測: 保留那兩項時 H1 的 `pds` 從 0.537 掉到 0.142–0.175。
+
+所以 `perturbation_terms_only=True`（預設）只用
+
+    adapted[g] = e[g] · (α_g + γ_g · Δbase[g])
+
+也就是**逐基因、隨 context 變化的縮放係數** —— 「這個基因的效應轉移到這個
+context 時剩多少」。那才是有意義的部分。
+
 ## ⚠️ 為什麼一定要 `preserve_magnitude`
 
 最小平方在相關性只有 r≈0.10 時的**正確**答案是「把效應縮到約 0.1 倍」——
@@ -87,6 +103,7 @@ class ContextAdapter:
         base_target: np.ndarray,
         *,
         preserve_magnitude: bool = True,
+        perturbation_terms_only: bool = True,
     ) -> np.ndarray:
         """把來源線的效應改寫成目標 context 的效應。
 
@@ -96,7 +113,10 @@ class ContextAdapter:
         delta = np.nan_to_num(base_target - base_source, nan=0.0)
         e = np.nan_to_num(effect, nan=0.0)
         a, b, g, d = (self.coefficients[:, i] for i in range(N_FEATURES))
-        out = a * e + b * delta + g * e * delta + d
+        if perturbation_terms_only:
+            out = e * (a + g * delta)
+        else:
+            out = a * e + b * delta + g * e * delta + d
 
         if preserve_magnitude:
             m = self.fitted & (np.abs(e) > 1e-6)
