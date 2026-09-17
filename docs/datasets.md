@@ -114,13 +114,29 @@ Replogle 只量 K562 裡有表現的基因，所以沒涵蓋的那 10,943 個多
 但這 20 分鐘不算白花：它給出了第一版的重疊率估計，而且**這是在決定
 要不要下載 30–50 GB 之前做的**。
 
+## scPerturb（一站式的統一整理）
+
+[scPerturb](https://scperturb.org)（Zenodo `13350497`，54 個檔案、43 GB）把 44+ 個單細胞擾動資料集
+整理成統一格式。用 Zenodo API 列檔案清單即可看到全部，不用下載。
+
+其中對我們有用的：
+
+| 檔案 | 細胞株 | 大小 | 與 300 target 重疊 | 用途 |
+|---|---|---|---|---|
+| `NadigOConner2024_jurkat` | **Jurkat**（= context A） | 1.29 GB | **0%**（essential 面板） | 量轉移、學守恆 |
+| `NadigOConner2024_hepg2` | HepG2 | 0.85 GB | 0% | 同上，第四條線 |
+| `ReplogleWeissman2022_K562_gwps` | K562 | 8.81 GB | 89% | 同 Figshare 那份 |
+| `JoungZhang2023_atlas` | hESC，TF **過表現** | 5.80 GB | 未查 | 方向相反，暫不用 |
+
+四條線的轉移矩陣見 `transfer.md`。
+
 ## 待辦
 
 - [ ] 對上表每個候選算 300 個 target 的重疊率（同樣用 Harmonizome 或 metadata，不必下載）
 - [x] ~~評估 Harmonizome 的 signature~~ 不夠用（閾值化的 ±1，中位僅 210 基因）
 - [x] ~~Replogle 要下載哪一份~~ **pseudo-bulk 357 MB**，不是單細胞 65.8 GB
 - [x] ~~確認 context A 是否真的是 Jurkat~~ **是**（rho 0.888）。B=HeLa、C=頭頸鱗癌。見 `context_identity.md`
-- [ ] `datlinger_2017`（Jurkat）與 `shifrut_2018`（CD8 T）的 target 重疊率 —— A 的配對資料
+- [x] ~~Jurkat 配對資料~~ Nadig 2024 Jurkat：0% target 重疊，但可量 K562→Jurkat 轉移 = +0.089（與 RPE1 相當）
 - [ ] 找 HeLa 的 CRISPR 螢幕 —— B 的配對資料
 - [ ] 頭頸鱗癌幾乎確定沒有大規模 Perturb-seq → C 只能靠跨類型轉移
 - [ ] 剩下的 86 個沒被 genome-wide 涵蓋的 target 要怎麼處理（pathway / 網路泛化）
