@@ -322,7 +322,7 @@ baseline 表現差異。在三條線上用最小二乘擬合（`src/vcc/models/c
 | 染色質 / 轉錄輔因子 | 44 | 15% |
 | 兩者都不是 | 194 | **65%** |
 
-TF 不是多數。而且那 62 個裡有 **38 個（61%）是 ZNF / ZKSCAN / ZBTB 鋅指**
+TF 不是多數。而且那 62 個裡有 **39 個（63%）是 ZNF / ZKSCAN / ZBTB 鋅指**
 （ZNF16、ZNF670、ZNF714…）—— KRAB-ZNF 家族，正好是 JASPAR / CIS-BP 裡 motif 最不完整、
 regulon 最沒被刻劃的一群。CellOracle 的 base GRN 靠 motif scanning 建，對這群幾乎是空的。
 剩下 24 個才是 E2F1、FOXO4、STAT6、TEAD4 這種有良好 motif 的。
