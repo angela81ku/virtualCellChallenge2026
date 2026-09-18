@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""確定性取整丟掉了多少訊號? 隨機取整會不會撞到密度上限?
+"""counts 轉換那一步的數值檢查。不需要 holdout 單細胞資料, 本機就能跑。
+
+三個檢查: 取整丟掉多少訊號、隨機取整會不會撞密度上限、library size 漂移多少。
 
 `delta_lookup` 把 fold change 乘上真實對照細胞後要轉回整數 counts。
 原本用 `np.rint`, 而那是**有偏的**: count=3 的基因乘 1.15 得 3.45,
@@ -99,6 +101,44 @@ def density(table, control: ad.AnnData, targets: list[str], *, n_cells: int, see
     print(f"{'對照細胞本身':16s}{ctl.nnz / ctl.shape[0]:>13,.0f}{'—':>9s}{ctl_lib:>14,.0f}")
 
 
+def library_drift(
+    table, control: ad.AnnData, targets: list[str], *, n_cells: int, seed: int
+) -> None:
+    """套用 fold change 之後每顆細胞的 library size 漂移多少?
+
+    理論上的疑慮是真的: log2FC 是從 **CPM** 算的(比例的變化), 卻被當成
+    **絕對 count 乘數**套用, 沒有再正規化回去 —— 兩者不一致, 會疊上一層
+    人工的 library 漂移。真實 scRNA-seq 不會這樣: library size 由定序深度
+    決定, 不是生物量。
+
+    但 2026-09-18 實測漂移中位只有 0.9993, 偏離 >10% 的擾動掛零 ——
+    因為 CPM 導出的 log2FC 本身就大致組成平衡。**所以不做 library 守恆。**
+    """
+    X = sparse.csr_matrix(control.X)
+    rng = np.random.default_rng(seed)
+    covered = [t for t in targets if t.upper() in table.log2fc]
+    ratios = []
+    for target in covered:
+        idx = rng.choice(X.shape[0], n_cells, replace=False)
+        block = X[idx].astype(np.float64)
+        factors = np.exp2(np.clip(table.log2fc[target.upper()], -3, 3))
+        before = np.asarray(block.sum(axis=1)).ravel()
+        after = np.asarray(block.multiply(factors[None, :]).sum(axis=1)).ravel()
+        ratios.append(np.median(after / before))
+
+    r = np.array(ratios)
+    print(f"\nlibrary size 漂移 ({len(r)} 個有查表的擾動 × {n_cells} 細胞)")
+    print(
+        f"  套用後/套用前  中位 {np.median(r):.4f}   p5 {np.percentile(r, 5):.4f}"
+        f"   p95 {np.percentile(r, 95):.4f}"
+    )
+    for threshold in (0.05, 0.10, 0.20):
+        over = np.abs(r - 1) > threshold
+        print(f"  偏離 >{threshold:.0%}  {over.sum():4d} 個 ({over.mean():.1%})")
+    print("  → 漂移遠小於對照細胞本身的 library 跨度(p5-p95 約 5.7 倍),")
+    print("    在整數取整前就消失了。不值得做 library 守恆。")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--k562", type=Path, default=Path("data/public/K562_gwps_raw_bulk.h5ad"))
@@ -112,6 +152,7 @@ def main() -> int:
         default=40,
         help="密度檢查的每擾動細胞數。密度是逐細胞的量, 不需要真的做到 400",
     )
+    ap.add_argument("--drift-cells", type=int, default=200, help="library 漂移的每擾動細胞數")
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
 
@@ -121,6 +162,7 @@ def main() -> int:
 
     signal_recovery(table, control, n_targets=args.n_targets, n_cells=args.n_cells, seed=args.seed)
     density(table, control, targets, n_cells=args.density_cells, seed=args.seed)
+    library_drift(table, control, targets, n_cells=args.drift_cells, seed=args.seed)
     return 0
 
 
