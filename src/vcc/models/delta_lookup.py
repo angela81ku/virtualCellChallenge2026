@@ -52,6 +52,26 @@
 
 **預設 1.0（全部細胞都反應）** —— 值不值得要用 mock 量。
 
+## 隨機取整（`stochastic_rounding`, **預設開啟**）
+
+counts 是整數, 但 `count × fold_change` 不是。原本用 `np.rint`, 那是**有偏的**:
+count=3 的基因乘 1.15 得 3.45, 取整回 3 —— 效應完全消失。scRNA-seq 大多數
+基因就是低 count, 所以被抹掉的正好是最常見的那些。
+
+隨機取整讓 3.45 有 45% 機率變 4、55% 變 3, 期望值守恆。跨 400 顆細胞聚合後
+pseudo-bulk 的 log2FC 就回來了 —— 而四個 DE 指標算的正是聚合後的差異。
+
+實測 (2026-09-17):
+
+| | 意圖 vs 實際 log2FC 相關 | H1 overall | RPE1 overall |
+|---|---|---|---|
+| `np.rint` | 0.854 | +0.1812 | +0.0844 |
+| 隨機取整 | **0.980** | **+0.1857** | **+0.1148** |
+
+兩個譜系不同的 holdout 同向, 改善集中在 `pds` 與 `fid`(看方向的兩個),
+`mse` 紋風不動 —— 機制與結果對得上。密度也沒變差
+(5,876 vs 5,952 stored/cell, 見 `scripts/08_rounding_check.py`)。
+
 ## 零值上調（`allow_zero_upregulation`）
 
 fold change 若只做**乘性**套用, **原本是 0 的基因不管 log2FC 多大都會留在 0** ——
@@ -98,7 +118,7 @@ class DeltaLookupModel(PerturbationModel):
         responder_fraction: float = 1.0,
         allow_zero_upregulation: bool = False,
         min_added_counts: float = 0.05,
-        stochastic_rounding: bool = False,
+        stochastic_rounding: bool = True,
         seed: int = 0,
     ) -> None:
         self.table = table

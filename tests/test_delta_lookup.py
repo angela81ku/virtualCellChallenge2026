@@ -369,13 +369,20 @@ def test_responder_fraction_validated(table: DeltaTable, bad: float) -> None:
 # ── 隨機取整 ────────────────────────────────────────────
 
 
-def test_stochastic_rounding_default_is_off(table: DeltaTable, request_: PredictionRequest) -> None:
-    """預設必須與舊行為位元相同 —— 否則所有先前的 mock 結果都失效。"""
-    a = DeltaLookupModel(table, seed=0)
-    b = DeltaLookupModel(table, stochastic_rounding=False, seed=0)
-    a.fit([])
-    b.fit([])
-    assert (a.predict(request_).X != b.predict(request_).X).nnz == 0
+def test_stochastic_rounding_is_on_by_default(
+    table: DeltaTable, request_: PredictionRequest
+) -> None:
+    """2026-09-17 起預設開啟 —— 兩個 holdout 都量到改善, 見模組 docstring。
+
+    在此之前產生的 mock 分數只與 `np.rint` 版本可比, 不要跨版本比絕對值。
+    """
+    default = DeltaLookupModel(table, seed=0)
+    explicit = DeltaLookupModel(table, stochastic_rounding=True, seed=0)
+    old = DeltaLookupModel(table, stochastic_rounding=False, seed=0)
+    for m in (default, explicit, old):
+        m.fit([])
+    assert (default.predict(request_).X != explicit.predict(request_).X).nnz == 0
+    assert (default.predict(request_).X != old.predict(request_).X).nnz > 0
 
 
 def test_stochastic_rounding_keeps_integers(table: DeltaTable, request_: PredictionRequest) -> None:
