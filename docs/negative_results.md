@@ -412,6 +412,102 @@ panel 的組成刻意對齊官方的 TF 佔比（20.7%）而不是做 50/50 平�
 最後一列最值得記：那是這個想法最強的形式（同一條細胞株，不是相近譜系），而它被 Arc 的標的選擇擋死。
 三份公開單細胞資料與官方 300 零重疊不是巧合，是題目設計。
 
+下面三個是真的動手查過的，不只是推論。
+
+#### trans-eQTL：一個我預測錯、被資料糾正的例子
+
+先記下錯誤：我預測「28 個未覆蓋標的裡，一個都不會有 trans-band」。**錯了。**
+下載 eQTLGen 的顯著 trans-eQTL（59,787 筆，3,853 個 SNP → 6,297 個 trans 基因）後實測：
+
+**28 個裡有 20 個 ±1Mb 內有顯著 trans-eQTL SNP。** 最大的幾個 band 不小 ——
+TDRD7 114 個基因、PSMB9 89、TMEM79 49、NICN1 45、HEATR6 34。訊號確實存在。
+
+真正擋住的是下一層：±1Mb 有 SNP ≠ 這個基因是 mediator。同窗口裡的蛋白編碼基因數：
+
+| 標的 | SNP | trans band | ±1Mb 內基因數 | 歸因先驗 |
+|---|---|---|---|---|
+| TDRD7 | rs10820606 | 114 | 16 | **6.2%** |
+| HEATR6 | rs7212590 | 34 | 24 | 4.2% |
+| MAPK7 | rs34848191 | 20 | 23 | 4.3% |
+| NICN1 | rs2013208 | 45 | 56 | 1.8% |
+| TMEM79 | rs6684514 | 49 | 56 | 1.8% |
+| PSMB9 | rs28383314 | 89 | 100 | **1.0%** |
+
+PSMB9 那個特別要小心：它在 chr6 MHC 區，全基因組最擁擠、最多效性的位置，
+89 個基因的 band 幾乎確定是 HLA 驅動的。
+
+把範圍放大到全部 300 個標的（`scripts/07_trans_eqtl_check.py`），歸因問題有一個
+自己跳出來的證明：
+
+| 標的 | SNP | trans band | ±1Mb 內基因 | 歸因先驗 |
+|---|---|---|---|---|
+| TAF15 | rs10512472 | 288 | 48 | 2.1% |
+| TARBP2 | rs35979828 | 265 | 47 | 2.1% |
+| **DEAF1** | **rs505404** | 176 | 47 | 2.1% |
+| **AP2A2** | **rs505404** | 176 | 47 | 2.1% |
+
+**DEAF1 跟 AP2A2 是同一個 SNP。**我們自己的兩個標的落在同一個位點上，
+搶同一個 176 基因的 trans-band。資料裡沒有任何東西能說是哪一個 ——
+而它們是不同的基因，真實的下游效應不會一樣。把同一個向量發給兩者，
+至少有一個是錯的。（232/300 個標的 ±1Mb 內有顯著 trans-eQTL，所以這種碰撞不罕見。）
+
+**LD 不是主要問題**（這點也跟我原本的猜測不同）：查 1000G EUR，rs10820606 的
+r²≥0.8 變異只有 7 個。模糊來自**基因密度**，不是單體型區塊大小。
+
+還有一個 README 裡的硬限制：eQTLGen 只測了 **10,317 個 trait-associated SNP**
+（GWAS Catalog + Immunobase + Astle），不是全基因組。所以覆蓋到我們哪些標的，
+取決於「那個位置剛好是某個疾病的 GWAS 命中」—— 跟「這個基因有沒有 trans regulon」無關。
+
+猜錯 mediator 的代價不是「沒訊號」，是**有自信的錯方向**：把鄰居的 114 個基因掛到
+TDRD7 頭上，`pds` 方向錯付雙倍代價，`fid` 直接計錯誤比例。**比預測「沒效應」更差。**
+
+#### QTL Viewer + Skelly 2020：mediation 解決了一個缺口，其餘三個沒有
+
+JAX QTL Viewer 有 mediation 分析 —— 那正好是上面「歸因不到基因」的正解，所以值得認真查。
+11 個資料集裡 10 個是活體組織（心、腎、骨、胰島、肝、海馬、紋狀體…），
+只有 `Skelly_mESC_DO` 是培養細胞。
+
+看原始論文（Skelly et al. 2020, Cell Stem Cell, PMC7484384）：
+
+| 項目 | 數字 |
+|---|---|
+| DO mESC 細胞株 | 170 |
+| eQTL（LOD>7.6） | 6,589 個，涵蓋 5,853 個基因 |
+| **trans-eQTL hotspot** | **5 個**（加 caQTL 共 13） |
+| 經 mediation 指認的 mediator | **Lifr、Exosc8、Steap2、Duxf3** |
+
+**170 條細胞株、一篇 Cell Stem Cell、全基因組掃描 → 4 個「基因 → trans band」關係。**
+我們需要 300 個。而且這 4 個與官方 300 個標的的交集是**空集合**。
+
+最漂亮的那個 mediator 是 `Lifr`（CRISPR allele swap、luciferase、ChIP、colony assay 全做了）——
+但 **LIF/STAT3 是小鼠 naive 多能性的核心通路，人類 primed hESC 不靠它**（人類靠 FGF/Activin）。
+論文自己只寫到「higher *LIFR* expression **may be** a feature of naive hESCs」，沒有人類驗證。
+
+**這批資料裡證據最強的一條調控連結，它的機制在人類細胞裡不以同樣方式運作。**
+這不是資料品質問題 —— 是「基因保留 ≠ 調控接線保留」的具體案例。
+內部佐證：同物種同譜系的 K562→Jurkat 接線轉移也只有 0.089。
+
+所以 mediation 只解決了四個缺口裡的一個：
+
+| 缺口 | mediation 有解決嗎 |
+|---|---|
+| 1. 左邊是 SNP 不是基因 | ✅ 解決了 |
+| 2. 幅度幾% vs 80%、終生已代償 vs 急性 | ❌ 完全沒動 |
+| 3. 細胞不對 | ❌ **變更糟**（跨物種，10/11 是組織） |
+| 4. 覆蓋 | ❌ 換成 4 個 mediator，比插補實驗小兩個數量級 |
+
+#### seq2func：作者自己寫了否決句
+
+benchmark 四個模型（Enformer / Borzoi / NTv3 / AlphaGenome）在 K562 增強子 CRISPRi 上，
+最好的 AlphaGenome 是 Pearson r = 0.67（Fulco）/ 0.45（Gasperini）。作者的原話：
+
+> Part of any measured enhancer effect is downstream of these indirect (trans) effects,
+> which a sequence-only model...can't capture
+
+「sequence-only 模型抓不到的 trans 效應」就是整個比賽的題目。作者也明說
+「None of these numbers say anything about how the models would do on cell types
+under-represented in training」，而他們的訓練資料裡 K562 佔比極重。
+
 貫穿全部的一句話：**這些工具都從「基因自身的性質」（序列、motif、染色質、TF 身分）出發，
 而比賽的難點是「trans 效應如何隨細胞類型改變」。**真正算數的資料只有一種 ——
 人類細胞株裡、涵蓋這 300 個標的的 Perturb-seq。
