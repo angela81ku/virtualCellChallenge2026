@@ -49,9 +49,18 @@ METRIC_SHORT_NAMES = {
 }
 
 
+#: DE 引擎。**明確鎖定, 不用 'auto'。**
+#:
+#: `auto` 會依機器有沒有 CUDA 換引擎, 而官方明說「DE numbers differ between
+#: engines」—— 同一個模型在 CPU 機器與 GPU 機器上會拿到不同分數, 我們所有既有
+#: 的基線就全部不可比。2026-09-19 在 GPU 機器上被這個擋下來才發現。
+DE_BACKEND = "pdex"
+
+
 def official_config(**overrides: object) -> EvalConfig:
-    """官方 vcc2026 設定, 已修正 `pert_col`。"""
+    """官方 vcc2026 設定, 已修正 `pert_col` 並鎖定 DE 引擎。"""
     cfg = EvalConfig.from_preset(PRESET)
+    cfg = dataclasses.replace(cfg, de=dataclasses.replace(cfg.de, backend=DE_BACKEND))
     return dataclasses.replace(cfg, pert_col=PERT_COL, **overrides)  # type: ignore[arg-type]
 
 

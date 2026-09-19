@@ -100,6 +100,9 @@ vcc submit pred.vcc -m "model v3" --wait
    `cell_eval2.io.validate_pair` 要求兩邊擾動集合完全相同。用 `attach_controls()`。
 3. **`pdex` 是必要的不是加速選項。** 沒有它 cell-eval2 退回 scanpy 算 DE,
    官方明說「DE numbers differ between engines」—— 本機分數會與線上對不上。
+   **2026-09-19 起 `official_config()` 明確鎖 `de.backend="pdex"`**（有測試守著）。
+   預設的 `"auto"` 會依機器有沒有 CUDA 換引擎 —— 在 GPU 機器上跑同一個模型
+   會拿到不同分數, 所有既有基線就不可比。在 GPU 機器上被 cell-eval2 擋下來才發現。
 
 mock challenge 的效應要夠強 (`n_downstream` 預設 300)。太弱時評分器會 raise
 「this reference panel carries no measurable aggregate effect」—— 那是**題目不合格**,

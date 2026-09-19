@@ -135,3 +135,15 @@ def test_evaluate_end_to_end(mock) -> None:
     assert set(short) == {"pds", "mse", "nmae", "fid", "reach", "jac"}
     assert all(isinstance(v, float) for v in short.values())
     assert res.worst("nmae", 2).height <= 2
+
+
+def test_de_backend_is_pinned_not_auto() -> None:
+    """DE 引擎必須明確鎖定 —— 'auto' 會依機器有沒有 CUDA 換引擎。
+
+    官方明說「DE numbers differ between engines」, 所以 auto 會讓同一個模型
+    在 CPU 機器與 GPU 機器上拿到不同分數, 我們所有既有基線就全部不可比。
+    2026-09-19 在 GPU 機器上跑 STATE benchmark 時被 cell-eval2 擋下來才發現。
+    """
+    cfg = official_config()
+    assert cfg.de.backend == "pdex"
+    assert cfg.de.backend != "auto"
