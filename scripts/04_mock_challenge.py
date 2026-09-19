@@ -166,6 +166,13 @@ def main() -> int:
         help="delta 的縮放係數, 可給多個做掃描",
     )
     ap.add_argument(
+        "--min-abs-log2fc",
+        type=float,
+        nargs="+",
+        default=[],
+        help="弱效應下限的掃描值。低於門檻的 log2FC 當作 1.0(不動)",
+    )
+    ap.add_argument(
         "--stochastic-rounding",
         action="store_true",
         help="額外跑一個用隨機取整的 delta_lookup, 與 rint 版並排比較",
@@ -216,6 +223,11 @@ def main() -> int:
     for sh in args.shrinkage:
         m = DeltaLookupModel(table, shrinkage=sh, seed=args.seed)
         m.name = f"delta_lookup(λ={sh:g})"
+        models.append(m)
+
+    for lo in args.min_abs_log2fc:
+        m = DeltaLookupModel(table, min_abs_log2fc=lo, seed=args.seed)
+        m.name = f"delta(min|lfc|={lo:g})"
         models.append(m)
 
     if args.stochastic_rounding:

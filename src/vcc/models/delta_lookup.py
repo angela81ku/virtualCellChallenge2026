@@ -72,6 +72,19 @@ pseudo-bulk 的 log2FC 就回來了 —— 而四個 DE 指標算的正是聚合
 `mse` 紋風不動 —— 機制與結果對得上。密度也沒變差
 (5,876 vs 5,952 stored/cell, 見 `scripts/08_rounding_check.py`)。
 
+## 弱效應下限（`min_abs_log2fc`, 預設 0.0 = 關閉）
+
+2026-09-19 診斷發現我們**叫出太多顯著基因**: H1 上預測中位 2,078 個、
+真實只有 152 個 —— 10 倍。這直接綁住 `jac`(顯著基因集合的 Jaccard):
+真實那 152 個就算全抓到, Jaccard 上限也只有 152/2078 ≈ 0.07。
+
+我們交的是 count 矩陣, 顯著性是評分器自己算的 —— 沒有直接的門檻旋鈕。
+能間接影響的只有「讓弱效應不要表現成 count 的變化」, 也就是對小的 log2FC
+設下限, 低於就當 1.0 (不動)。
+
+取捨很明確: 叫得少會讓 `jac`/`fid` 的上限變高, 但 `reach`(方向對的涵蓋範圍)
+會掉。要用 mock 量, 不是用猜的。見 `scripts/09_de_power_check.py`。
+
 ## 零值上調（`allow_zero_upregulation`）
 
 fold change 若只做**乘性**套用, **原本是 0 的基因不管 log2FC 多大都會留在 0** ——
@@ -115,6 +128,7 @@ class DeltaLookupModel(PerturbationModel):
         shrinkage: float = 1.0,
         gene_weights: np.ndarray | None = None,
         max_abs_log2fc: float = 3.0,
+        min_abs_log2fc: float = 0.0,
         responder_fraction: float = 1.0,
         allow_zero_upregulation: bool = False,
         min_added_counts: float = 0.05,
@@ -125,6 +139,7 @@ class DeltaLookupModel(PerturbationModel):
         self.shrinkage = shrinkage
         self.gene_weights = gene_weights
         self.max_abs_log2fc = max_abs_log2fc
+        self.min_abs_log2fc = min_abs_log2fc
         if not 0.0 < responder_fraction <= 1.0:
             raise ValueError(f"responder_fraction 要在 (0, 1] 之間, 收到 {responder_fraction}")
         self.responder_fraction = responder_fraction
@@ -154,6 +169,8 @@ class DeltaLookupModel(PerturbationModel):
                 )
             lfc = lfc * self.gene_weights
         np.clip(lfc, -self.max_abs_log2fc, self.max_abs_log2fc, out=lfc)
+        if self.min_abs_log2fc > 0.0:
+            lfc[np.abs(lfc) < self.min_abs_log2fc] = 0.0
         return np.exp2(lfc).astype(np.float32)
 
     def predict(self, request: PredictionRequest) -> ad.AnnData:

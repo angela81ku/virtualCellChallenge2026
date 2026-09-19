@@ -87,6 +87,13 @@ def main() -> int:
     ap.add_argument("--n-targets", type=int, default=60)
     ap.add_argument("--cells-per-target", type=int, default=150)
     ap.add_argument("--n-control", type=int, default=4000)
+    ap.add_argument(
+        "--min-abs-log2fc",
+        type=float,
+        nargs="+",
+        default=[0.0],
+        help="弱效應下限的掃描值。要把 pred/real 比值拉回 1 附近",
+    )
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
 
@@ -105,10 +112,14 @@ def main() -> int:
     )
 
     config = official_config(metrics=list(DIAGNOSTIC))
-    model = DeltaLookupModel(table, seed=args.seed)
-    model.fit([])
-    pred = attach_controls(model.predict(request), truth)
-    summarise(compute_metrics(pred, truth, config=config), args.holdout.stem)
+    for lo in args.min_abs_log2fc:
+        model = DeltaLookupModel(table, min_abs_log2fc=lo, seed=args.seed)
+        model.fit([])
+        pred = attach_controls(model.predict(request), truth)
+        summarise(
+            compute_metrics(pred, truth, config=config),
+            f"{args.holdout.stem}  min|lfc|={lo:g}",
+        )
     return 0
 
 

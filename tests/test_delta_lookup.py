@@ -433,3 +433,39 @@ def test_stochastic_rounding_does_not_change_sampled_cells(
     mask_a = a.obs[PERT_COL].isin(unknown).to_numpy()
     mask_b = b.obs[PERT_COL].isin(unknown).to_numpy()
     assert (sparse.csr_matrix(a.X)[mask_a] != sparse.csr_matrix(b.X)[mask_b]).nnz == 0
+
+
+# ── 弱效應下限 ──────────────────────────────────────────
+
+
+def test_min_abs_log2fc_default_is_off(table: DeltaTable, request_: PredictionRequest) -> None:
+    """預設 0.0 必須與沒有這個選項時位元相同。"""
+    a = DeltaLookupModel(table, seed=0)
+    b = DeltaLookupModel(table, min_abs_log2fc=0.0, seed=0)
+    a.fit([])
+    b.fit([])
+    assert (a.predict(request_).X != b.predict(request_).X).nnz == 0
+
+
+def test_min_abs_log2fc_zeroes_weak_effects(table: DeltaTable) -> None:
+    """低於門檻的 log2FC 要變成 factor 1.0（不動），高於的原封不動。"""
+    target = next(iter(table.log2fc))
+    loose = DeltaLookupModel(table, min_abs_log2fc=0.0, seed=0)
+    tight = DeltaLookupModel(table, min_abs_log2fc=0.5, seed=0)
+    a = loose.factors(target, N_GENES)
+    b = tight.factors(target, N_GENES)
+
+    weak = np.abs(np.log2(a)) < 0.5
+    assert np.allclose(b[weak], 1.0)  # 弱的被歸零
+    assert np.allclose(b[~weak], a[~weak])  # 強的不變
+    assert (b != 1.0).sum() < (a != 1.0).sum()  # 確實變少了
+
+
+def test_min_abs_log2fc_monotonically_reduces_changed_genes(table: DeltaTable) -> None:
+    """門檻越高，被改動的基因越少 —— 這是這個旋鈕唯一的作用。"""
+    target = next(iter(table.log2fc))
+    counts = [
+        (DeltaLookupModel(table, min_abs_log2fc=t, seed=0).factors(target, N_GENES) != 1.0).sum()
+        for t in (0.0, 0.25, 0.5, 1.0)
+    ]
+    assert counts == sorted(counts, reverse=True)
