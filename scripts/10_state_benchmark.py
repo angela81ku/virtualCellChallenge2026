@@ -149,6 +149,10 @@ def main() -> int:
         var=pd.DataFrame(index=hvg),
     )
     state_in.obsm["X_hvg"] = X_hvg
+    # anndata 預設拒絕寫 pandas 的 ArrowStringArray 索引, 而 infer 會把我們的
+    # obs 原樣寫出去 —— 不強制成 object dtype 的話推論跑完才在寫檔那步炸掉。
+    state_in.obs.index = state_in.obs.index.astype(object)
+    state_in.var.index = state_in.var.index.astype(object)
     in_path, out_path = work / "state_in.h5ad", work / "state_out.h5ad"
     state_in.write_h5ad(in_path)
     print(f"寫出 {in_path}  ({len(rows):,} cells)")
