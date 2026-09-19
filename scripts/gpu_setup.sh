@@ -37,9 +37,26 @@ export PATH="$HOME/.local/bin:$PATH"
 
 say "檢查 GPU"
 if ! command -v nvidia-smi >/dev/null 2>&1; then
-    die "找不到 nvidia-smi —— 這台不是 GPU 機器, 或驅動沒裝。
-     AWS 的 Deep Learning AMI 會預裝驅動; 純 Ubuntu AMI 要自己裝 CUDA。
-     建議開機時選 'Deep Learning Base OSS Nvidia Driver GPU AMI (Ubuntu 22.04)'。"
+    warn "找不到 nvidia-smi —— GPU 驅動沒裝。"
+    cat <<'DRV'
+
+我們的 vcc-workstation 是 Ubuntu Server 24.04, **不含 NVIDIA 驅動** ——
+用「Change instance type」換成 GPU 機型之後 GPU 會在那裡但用不了。
+
+裝法（會重開機, 約 1 分鐘）:
+
+    sudo apt-get update
+    sudo apt-get install -y ubuntu-drivers-common
+    sudo ubuntu-drivers install --gpgpu
+    sudo reboot
+
+回來之後 nvidia-smi 就看得到卡, 再跑一次這支腳本。
+
+（開全新機器的話可以選 'Deep Learning Base OSS Nvidia Driver GPU AMI'
+ 直接免掉這步, 但那樣 /data 要重新 attach、環境要重建、vcc 要重新登入 ——
+ 換機型保留一切, 比較划算。）
+DRV
+    die "先裝驅動再跑"
 fi
 nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv
 
