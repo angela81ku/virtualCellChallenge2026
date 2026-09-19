@@ -90,9 +90,11 @@ say "驗證"
 state --help >/dev/null || die "state 裝好了但跑不起來"
 echo "  state: $(command -v state)"
 
-# torch 看得到 GPU 嗎 —— 這是最常見的靜默失敗
+# torch 看得到 GPU 嗎 —— 這是最常見的靜默失敗。
+# 要檢查的是 **state 自己那個 venv** 裡的 torch, 不是專案環境的 ——
+# 在 repo 目錄下跑 `uv run --python 3.11` 會撞到專案的 >=3.12 要求而失敗。
 say "確認 torch 看得到 GPU"
-uv run --python 3.11 --with torch python - <<'PY' || warn "torch 的 CUDA 檢查失敗, 訓練會退回 CPU (慢到不可用)"
+"$(uv tool dir)/arc-state/bin/python" - <<'PY' || warn "torch 的 CUDA 檢查失敗, 訓練會退回 CPU (慢到不可用)"
 import torch
 print(f"  torch {torch.__version__}  cuda={torch.cuda.is_available()}")
 if torch.cuda.is_available():
