@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -108,3 +109,59 @@ def build_delta_table(
         table[sym] = vec
 
     return DeltaTable(log2fc=table, covered_genes=covered, source=path.name)
+
+
+def merge_delta_tables(tables: Sequence[DeltaTable]) -> DeltaTable:
+    """把多份查表合成一份, **逐基因**平均。
+
+    2026-09-20 加。動機是發現我們對官方 300 個標的其實只有 K562 一條線:
+
+        K562 gwps    ∩ 官方 300 = 272
+        RPE1 / Nadig ∩ 官方 300 = 0
+
+    轉移 r≈0.10 表示單一來源的估計很吵, 平均獨立來源是最基本的變異縮減。
+
+    ## 為什麼是逐基因而不是整條向量平均
+
+    每個來源量到的基因不同 (K562 gwps 蓋官方空間的 41%, CD4 蓋 ~53%)。
+    整條平均的話, **只有一邊量到的基因會被砍半** —— 那不是平均, 是把訊號
+    往 0 拉。所以每個基因只在真的量到它的來源之間平均:
+
+        merged[g] = Σ_i log2fc_i[g]·covered_i[g] / Σ_i covered_i[g]
+
+    只有一個來源有的 target 就直接沿用該來源, 不打折。
+    """
+    if not tables:
+        raise ValueError("沒有東西可以合併")
+    if len(tables) == 1:
+        return tables[0]
+
+    n_genes = len(tables[0].covered_genes)
+    for t in tables:
+        if len(t.covered_genes) != n_genes:
+            raise ValueError("各來源的基因空間長度不同 —— 先對齊到同一個 GeneSpace")
+
+    covered = np.zeros(n_genes, dtype=bool)
+    for t in tables:
+        covered |= t.covered_genes
+
+    merged: dict[str, np.ndarray] = {}
+    for target in {k for t in tables for k in t.log2fc}:
+        total = np.zeros(n_genes, dtype=np.float64)
+        weight = np.zeros(n_genes, dtype=np.float64)
+        for t in tables:
+            vec = t.log2fc.get(target)
+            if vec is None:
+                continue
+            mask = t.covered_genes.astype(np.float64)
+            total += np.asarray(vec, dtype=np.float64) * mask
+            weight += mask
+        merged[target] = np.divide(total, weight, out=np.zeros(n_genes), where=weight > 0).astype(
+            np.float32
+        )
+
+    return DeltaTable(
+        log2fc=merged,
+        covered_genes=covered,
+        source=" + ".join(t.source for t in tables),
+    )

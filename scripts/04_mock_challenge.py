@@ -26,7 +26,7 @@ import polars as pl
 from scipy import sparse
 
 from vcc.contracts import CONTROL_LABEL, PERT_COL, GeneSpace, PredictionRequest
-from vcc.data.delta_table import build_delta_table, perturbation_symbol
+from vcc.data.delta_table import build_delta_table, merge_delta_tables, perturbation_symbol
 from vcc.data.transfer_confidence import build_gene_confidence
 from vcc.eval.harness import baseline_reference, compare, evaluate
 from vcc.models.baselines import ControlSampleModel
@@ -154,6 +154,13 @@ def main() -> int:
         help="當作「沒見過的細胞株」的單細胞資料",
     )
     ap.add_argument("--k562", type=Path, default=Path("data/public/K562_gwps_raw_bulk.h5ad"))
+    ap.add_argument(
+        "--extra-source",
+        type=Path,
+        nargs="+",
+        default=[],
+        help="額外的 pseudo-bulk 來源, 與 --k562 **逐基因**平均（見 merge_delta_tables）",
+    )
     ap.add_argument("--n-targets", type=int, default=40)
     ap.add_argument("--cells-per-target", type=int, default=150)
     ap.add_argument("--n-control", type=int, default=3000)
@@ -198,10 +205,23 @@ def main() -> int:
 
     gene_space = GeneSpace.official()
 
-    print("建 K562 delta 查表")
+    print("建 delta 查表")
     t = time.time()
-    table = build_delta_table(args.k562, gene_space)
-    print(f"  {len(table):,} 個擾動  {time.time() - t:.1f}s")
+    tables = [build_delta_table(args.k562, gene_space)]
+    print(
+        f"  {args.k562.name}: {len(tables[0]):,} 個擾動 / "
+        f"{int(tables[0].covered_genes.sum()):,} 個基因"
+    )
+    for extra in args.extra_source:
+        tables.append(build_delta_table(extra, gene_space))
+        print(
+            f"  {extra.name}: {len(tables[-1]):,} 個擾動 / "
+            f"{int(tables[-1].covered_genes.sum()):,} 個基因"
+        )
+    table = merge_delta_tables(tables)
+    if len(tables) > 1:
+        print(f"  合併後: {len(table):,} 個擾動 / {int(table.covered_genes.sum()):,} 個基因")
+    print(f"  {time.time() - t:.1f}s")
 
     print("\n從 RPE1 單細胞造題")
     request, truth = build_mock(

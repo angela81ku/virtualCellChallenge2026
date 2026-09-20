@@ -19,7 +19,12 @@ from vcc.contracts import (
     PredictionRequest,
     validate_prediction,
 )
-from vcc.data.delta_table import DeltaTable, build_delta_table, perturbation_symbol
+from vcc.data.delta_table import (
+    DeltaTable,
+    build_delta_table,
+    merge_delta_tables,
+    perturbation_symbol,
+)
 from vcc.models.delta_lookup import DeltaLookupModel
 
 
@@ -469,3 +474,47 @@ def test_min_abs_log2fc_monotonically_reduces_changed_genes(table: DeltaTable) -
         for t in (0.0, 0.25, 0.5, 1.0)
     ]
     assert counts == sorted(counts, reverse=True)
+
+
+# ── 合併多個來源 ────────────────────────────────────────
+
+
+def _fake_table(values: dict[str, list[float]], covered: list[bool]) -> DeltaTable:
+    return DeltaTable(
+        log2fc={k: np.asarray(v, dtype=np.float32) for k, v in values.items()},
+        covered_genes=np.asarray(covered, dtype=bool),
+        source="fake",
+    )
+
+
+def test_merge_averages_only_over_sources_that_measured_the_gene() -> None:
+    """只有一邊量到的基因**不可以被砍半** —— 那是把訊號往 0 拉, 不是平均。"""
+    a = _fake_table({"G": [2.0, 2.0, 0.0]}, [True, True, False])
+    b = _fake_table({"G": [4.0, 0.0, 6.0]}, [True, False, True])
+    m = merge_delta_tables([a, b])
+
+    assert m.log2fc["G"][0] == pytest.approx(3.0)  # 兩邊都有 -> 平均
+    assert m.log2fc["G"][1] == pytest.approx(2.0)  # 只有 a 有 -> 用 a, 不打折
+    assert m.log2fc["G"][2] == pytest.approx(6.0)  # 只有 b 有 -> 用 b, 不打折
+    assert list(m.covered_genes) == [True, True, True]  # 覆蓋取聯集
+
+
+def test_merge_keeps_targets_present_in_only_one_source() -> None:
+    a = _fake_table({"ONLY_A": [1.0, 0.0]}, [True, False])
+    b = _fake_table({"ONLY_B": [0.0, 3.0]}, [False, True])
+    m = merge_delta_tables([a, b])
+    assert set(m.log2fc) == {"ONLY_A", "ONLY_B"}
+    assert m.log2fc["ONLY_A"][0] == pytest.approx(1.0)
+    assert m.log2fc["ONLY_B"][1] == pytest.approx(3.0)
+
+
+def test_merge_of_one_table_is_identity() -> None:
+    a = _fake_table({"G": [1.5, 0.0]}, [True, False])
+    assert merge_delta_tables([a]) is a
+
+
+def test_merge_rejects_mismatched_gene_spaces() -> None:
+    a = _fake_table({"G": [1.0, 0.0]}, [True, False])
+    b = _fake_table({"G": [1.0, 0.0, 0.0]}, [True, False, False])
+    with pytest.raises(ValueError, match="基因空間"):
+        merge_delta_tables([a, b])
