@@ -155,6 +155,11 @@ def main() -> int:
     )
     ap.add_argument("--k562", type=Path, default=Path("data/public/K562_gwps_raw_bulk.h5ad"))
     ap.add_argument(
+        "--no-expand-coverage",
+        action="store_true",
+        help="合併時把基因覆蓋鎖在第一個來源上 —— 只拿方向的收益, 不吃新增覆蓋",
+    )
+    ap.add_argument(
         "--extra-source",
         type=Path,
         nargs="+",
@@ -218,16 +223,20 @@ def main() -> int:
             f"  {extra.name}: {len(tables[-1]):,} 個擾動 / "
             f"{int(tables[-1].covered_genes.sum()):,} 個基因"
         )
-    table = merge_delta_tables(tables)
+    table = merge_delta_tables(tables, expand_coverage=not args.no_expand_coverage)
     if len(tables) > 1:
         print(f"  合併後: {len(table):,} 個擾動 / {int(table.covered_genes.sum()):,} 個基因")
     print(f"  {time.time() - t:.1f}s")
 
     print("\n從 RPE1 單細胞造題")
+    # **panel 必須用第一個來源的擾動集合。** build_mock 是從「查表裡有的擾動」
+    # 抽 panel, 而合併後的表擾動更多 —— 直接用 set(table.log2fc) 會讓
+    # 「K562 only」與「K562+CD4」兩組抽到**不同的 panel**, 差異裡就混進了
+    # panel 組成的變化。2026-09-20 的第一輪 A/B 踩到這個。
     request, truth = build_mock(
         args.holdout,
         gene_space,
-        set(table.log2fc),
+        set(tables[0].log2fc),
         n_targets=args.n_targets,
         cells_per_target=args.cells_per_target,
         n_control=args.n_control,

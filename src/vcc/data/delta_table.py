@@ -111,7 +111,7 @@ def build_delta_table(
     return DeltaTable(log2fc=table, covered_genes=covered, source=path.name)
 
 
-def merge_delta_tables(tables: Sequence[DeltaTable]) -> DeltaTable:
+def merge_delta_tables(tables: Sequence[DeltaTable], *, expand_coverage: bool = True) -> DeltaTable:
     """把多份查表合成一份, **逐基因**平均。
 
     2026-09-20 加。動機是發現我們對官方 300 個標的其實只有 K562 一條線:
@@ -130,6 +130,17 @@ def merge_delta_tables(tables: Sequence[DeltaTable]) -> DeltaTable:
         merged[g] = Σ_i log2fc_i[g]·covered_i[g] / Σ_i covered_i[g]
 
     只有一個來源有的 target 就直接沿用該來源, 不打折。
+
+    ## `expand_coverage=False`
+
+    2026-09-20 實測: 全量合併 K562+CD4 讓 `fid` 兩邊都明顯改善(平均獨立來源
+    確實讓方向更可靠), 但 `nmae`/`reach` 兩邊都變差。機制是覆蓋從 7,681 個基因
+    跳到 17,964 —— 多出的一萬個**只有 CD4 一個來源**, 而 CD4 是原代 T 細胞 +
+    探針式定序, 幅度估計對癌細胞株不準。
+
+    `expand_coverage=False` 把覆蓋鎖在**第一個來源**的基因上: 兩邊都量到的
+    就平均(拿方向的收益), 其餘來源獨有的基因丟掉(避開幅度的損失)。
+    對第一個來源而言這是純粹的「精煉」, 覆蓋率不變。
     """
     if not tables:
         raise ValueError("沒有東西可以合併")
@@ -141,9 +152,12 @@ def merge_delta_tables(tables: Sequence[DeltaTable]) -> DeltaTable:
         if len(t.covered_genes) != n_genes:
             raise ValueError("各來源的基因空間長度不同 —— 先對齊到同一個 GeneSpace")
 
-    covered = np.zeros(n_genes, dtype=bool)
-    for t in tables:
-        covered |= t.covered_genes
+    if expand_coverage:
+        covered = np.zeros(n_genes, dtype=bool)
+        for t in tables:
+            covered |= t.covered_genes
+    else:
+        covered = tables[0].covered_genes.copy()
 
     merged: dict[str, np.ndarray] = {}
     for target in {k for t in tables for k in t.log2fc}:
@@ -156,9 +170,9 @@ def merge_delta_tables(tables: Sequence[DeltaTable]) -> DeltaTable:
             mask = t.covered_genes.astype(np.float64)
             total += np.asarray(vec, dtype=np.float64) * mask
             weight += mask
-        merged[target] = np.divide(total, weight, out=np.zeros(n_genes), where=weight > 0).astype(
-            np.float32
-        )
+        vec = np.divide(total, weight, out=np.zeros(n_genes), where=weight > 0)
+        vec[~covered] = 0.0  # 鎖住覆蓋時, 範圍外的基因一律「不動」
+        merged[target] = vec.astype(np.float32)
 
     return DeltaTable(
         log2fc=merged,

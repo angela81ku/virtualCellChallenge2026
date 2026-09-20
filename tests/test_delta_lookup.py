@@ -518,3 +518,19 @@ def test_merge_rejects_mismatched_gene_spaces() -> None:
     b = _fake_table({"G": [1.0, 0.0, 0.0]}, [True, False, False])
     with pytest.raises(ValueError, match="基因空間"):
         merge_delta_tables([a, b])
+
+
+def test_merge_can_keep_the_first_sources_coverage() -> None:
+    """`expand_coverage=False`: 兩邊都有的就平均, 第二來源獨有的基因丟掉。
+
+    動機(2026-09-20 實測): 全量合併讓 `fid` 改善但 `nmae`/`reach` 變差 ——
+    新增覆蓋帶進來的是低品質的幅度估計。鎖住覆蓋可以只拿方向的收益。
+    """
+    a = _fake_table({"G": [2.0, 2.0, 0.0]}, [True, True, False])
+    b = _fake_table({"G": [4.0, 0.0, 6.0]}, [True, False, True])
+    m = merge_delta_tables([a, b], expand_coverage=False)
+
+    assert list(m.covered_genes) == [True, True, False]  # 就是 a 的覆蓋
+    assert m.log2fc["G"][0] == pytest.approx(3.0)  # 兩邊都有 -> 平均
+    assert m.log2fc["G"][1] == pytest.approx(2.0)  # 只有 a -> 沿用
+    assert m.log2fc["G"][2] == pytest.approx(0.0)  # 只有 b -> 丟掉, 不動
