@@ -224,6 +224,7 @@ def main() -> int:
 
     acc: dict[str, object] = {"genes": None}
     total_assigned = total_cells = 0
+    skipped: list[tuple[str, str]] = []
 
     for i, (gsm, name) in enumerate(files, 1):
         url = SAMPLE_URL.format(prefix=gsm[:-3], gsm=gsm, name=name)
@@ -237,6 +238,11 @@ def main() -> int:
                 f"  [{i}/{len(files)}] {name[:48]:48s} {a:>7,}/{n:>7,} 指派 ({a / max(n, 1):.0%})",
                 flush=True,
             )
+        except Exception as exc:  # noqa: BLE001
+            # 單一檔案壞掉不該讓兩個多小時的 run 全部作廢。記下來繼續,
+            # 最後印出跳過幾個 —— 跳太多就不該相信這份表。
+            skipped.append((name, repr(exc)[:120]))
+            print(f"  [{i}/{len(files)}] ⚠️ 跳過 {name[:48]}: {exc!r:.90}", flush=True)
         finally:
             local.unlink(missing_ok=True)
 
@@ -287,6 +293,10 @@ def main() -> int:
     ]
     have = {t.upper() for t in labels}
     print(f"  官方 300 覆蓋: {sum(1 for g in off if g.upper() in have)}")
+    if skipped:
+        print(f"\n⚠️ 跳過 {len(skipped)}/{len(files)} 個檔:")
+        for bad, err in skipped[:10]:
+            print(f"    {bad[:60]}: {err}")
     return 0
 
 
