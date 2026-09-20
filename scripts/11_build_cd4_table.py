@@ -47,6 +47,7 @@ import anndata as ad
 import h5py
 import numpy as np
 import pandas as pd
+from scipy import sparse
 
 FILELIST = "https://ftp.ncbi.nlm.nih.gov/geo/series/GSE314nnn/GSE314342/suppl/filelist.txt"
 SAMPLE_URL = "https://ftp.ncbi.nlm.nih.gov/geo/samples/{prefix}nnn/{gsm}/suppl/{name}"
@@ -97,17 +98,46 @@ def rest_files() -> list[tuple[str, str]]:
     return sorted(set(out))
 
 
+def assign(
+    guide_idx: np.ndarray,
+    guide_val: np.ndarray,
+    guide_col: np.ndarray,
+    n_chunk: int,
+    *,
+    min_umi: int,
+    ratio: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    """每顆細胞的主導 guide。回傳 (是否指派, guide 的 feature 列號)。
+
+    **全向量化。** 第一版寫成 Python 迴圈跑過數百萬個 guide 項目, 一個檔要跑
+    十幾分鐘 —— 284 個檔就是好幾天。用 lexsort 取每個 column 的最後兩個元素
+    (最大與次大) 才是對的做法。
+    """
+    best = np.zeros(n_chunk)
+    second = np.zeros(n_chunk)
+    who = np.full(n_chunk, -1, dtype=np.int64)
+    if guide_val.size:
+        order = np.lexsort((guide_val, guide_col))  # 先依 col、再依值遞增
+        col_s, val_s, idx_s = guide_col[order], guide_val[order], guide_idx[order]
+        last = np.flatnonzero(np.diff(col_s, append=col_s[-1] + 1) != 0)
+        best[col_s[last]] = val_s[last]
+        who[col_s[last]] = idx_s[last]
+        prev = last - 1
+        same = (prev >= 0) & (col_s[np.clip(prev, 0, None)] == col_s[last])
+        second[col_s[last[same]]] = val_s[prev[same]]
+    ok = (best >= min_umi) & (best >= ratio * np.maximum(second, 1e-9)) & (who >= 0)
+    return ok, who
+
+
 def accumulate(
     path: Path,
-    sums: dict[str, np.ndarray],
-    cells: dict[str, int],
-    genes: list[str] | None,
+    acc: dict[str, object],
     *,
     min_umi: int,
     ratio: float,
     chunk: int,
-) -> tuple[list[str], int, int]:
-    """把一個 h5 的細胞指派到標的, 累加基因 counts。回傳 (基因名, 指派數, 總細胞數)。"""
+) -> tuple[int, int]:
+    """把一個 h5 的細胞指派到標的, 累加基因 counts。回傳 (指派數, 總細胞數)。"""
     with h5py.File(path, "r") as f:
         m = f["matrix"]
         ftype = np.array([x.decode() for x in m["features/feature_type"][:]])
@@ -115,15 +145,19 @@ def accumulate(
         gene_rows = np.flatnonzero(ftype == "Gene Expression")
         guide_rows = np.flatnonzero(ftype == "CRISPR Guide Capture")
         names = [str(g) for g in fname[gene_rows]]
-        if genes is None:
-            genes = names
-        elif genes != names:
+        labels = [guide_target(g) or CONTROL for g in fname[guide_rows]]
+
+        if acc.get("genes") is None:
+            acc["genes"] = names
+            acc["targets"] = sorted(set(labels))
+            acc["sums"] = np.zeros((len(acc["targets"]), len(gene_rows)), dtype=np.float64)
+            acc["cells"] = np.zeros(len(acc["targets"]), dtype=np.int64)
+        elif acc["genes"] != names:
             raise ValueError(f"{path.name} 的基因順序與先前的檔案不同 —— 不能直接累加")
 
-        targets = np.array([guide_target(g) or CONTROL for g in fname[guide_rows]])
-        indptr = m["indptr"][:]
-        n_cells = len(indptr) - 1
-        # CSC: 每個 column 是一顆細胞, indices 指向 feature
+        tpos = {t: i for i, t in enumerate(acc["targets"])}
+        guide_target_row = np.array([tpos[t] for t in labels], dtype=np.int64)
+
         is_gene = np.zeros(len(ftype), dtype=bool)
         is_gene[gene_rows] = True
         gene_pos = np.full(len(ftype), -1, dtype=np.int64)
@@ -131,7 +165,11 @@ def accumulate(
         guide_pos = np.full(len(ftype), -1, dtype=np.int64)
         guide_pos[guide_rows] = np.arange(len(guide_rows))
 
+        indptr = m["indptr"][:]
+        n_cells = len(indptr) - 1
+        n_targets, n_genes = acc["sums"].shape
         assigned = 0
+
         for start in range(0, n_cells, chunk):
             stop = min(start + chunk, n_cells)
             lo, hi = int(indptr[start]), int(indptr[stop])
@@ -140,38 +178,32 @@ def accumulate(
             col = np.repeat(np.arange(stop - start), np.diff(indptr[start : stop + 1]))
 
             gm = is_gene[idx]
-            # guide: 每顆細胞取最大與次大
-            gi, gd, gc = idx[~gm], dat[~gm], col[~gm]
-            best = np.zeros(stop - start)
-            second = np.zeros(stop - start)
-            who = np.full(stop - start, -1, dtype=np.int64)
-            order = np.argsort(gd)  # 由小到大, 後寫的覆蓋前面 -> 最後留下最大
-            for p in order:
-                c = gc[p]
-                if gd[p] >= best[c]:
-                    second[c] = best[c]
-                    best[c] = gd[p]
-                    who[c] = guide_pos[gi[p]]
-                elif gd[p] > second[c]:
-                    second[c] = gd[p]
-            ok = (best >= min_umi) & (best >= ratio * np.maximum(second, 1e-9)) & (who >= 0)
+            ok, who = assign(
+                guide_pos[idx[~gm]],
+                dat[~gm],
+                col[~gm],
+                stop - start,
+                min_umi=min_umi,
+                ratio=ratio,
+            )
             if not ok.any():
                 continue
+            row_of_cell = np.where(ok, guide_target_row[np.clip(who, 0, None)], -1)
 
-            lab = np.where(ok, targets[np.clip(who, 0, None)], "")
-            gene_idx = gene_pos[idx[gm]]
-            gene_col = col[gm]
-            keep = ok[gene_col]
-            for t in np.unique(lab[ok]):
-                sel = keep & (lab[gene_col] == t)
-                if not sel.any():
-                    continue
-                vec = sums.setdefault(t, np.zeros(len(gene_rows), dtype=np.float64))
-                np.add.at(vec, gene_idx[sel], dat[gm][sel])
-            for t, n in zip(*np.unique(lab[ok], return_counts=True), strict=True):
-                cells[t] = cells.get(t, 0) + int(n)
+            gcol = col[gm]
+            sel = row_of_cell[gcol] >= 0
+            if sel.any():
+                # coo -> csr 會在 C 層把重複的 (target, gene) 加總, 比 np.add.at 快得多
+                block = sparse.coo_matrix(
+                    (dat[gm][sel], (row_of_cell[gcol][sel], gene_pos[idx[gm]][sel])),
+                    shape=(n_targets, n_genes),
+                ).tocsr()
+                block.sum_duplicates()
+                b = block.tocoo()
+                acc["sums"][b.row, b.col] += b.data
+            np.add.at(acc["cells"], row_of_cell[ok], 1)
             assigned += int(ok.sum())
-    return genes, assigned, n_cells
+    return assigned, n_cells
 
 
 def main() -> int:
@@ -188,11 +220,9 @@ def main() -> int:
     files = rest_files()
     if args.limit:
         files = files[: args.limit]
-    print(f"{len(files)} 個 Rest 檔要處理")
+    print(f"{len(files)} 個 Rest 檔要處理", flush=True)
 
-    sums: dict[str, np.ndarray] = {}
-    cells: dict[str, int] = {}
-    genes: list[str] | None = None
+    acc: dict[str, object] = {"genes": None}
     total_assigned = total_cells = 0
 
     for i, (gsm, name) in enumerate(files, 1):
@@ -200,49 +230,45 @@ def main() -> int:
         local = args.tmp / name
         try:
             urllib.request.urlretrieve(url, local)
-            genes, a, n = accumulate(
-                local,
-                sums,
-                cells,
-                genes,
-                min_umi=args.min_umi,
-                ratio=args.ratio,
-                chunk=args.chunk,
-            )
+            a, n = accumulate(local, acc, min_umi=args.min_umi, ratio=args.ratio, chunk=args.chunk)
             total_assigned += a
             total_cells += n
             print(
-                f"  [{i}/{len(files)}] {name[:52]:52s} {a:>7,}/{n:>7,} 指派 "
-                f"({a / max(n, 1):.0%})  累計 {len(sums):,} 個標的",
+                f"  [{i}/{len(files)}] {name[:48]:48s} {a:>7,}/{n:>7,} 指派 ({a / max(n, 1):.0%})",
                 flush=True,
             )
         finally:
             local.unlink(missing_ok=True)
 
-    if CONTROL not in sums:
+    targets: list[str] = acc["targets"]  # type: ignore[assignment]
+    genes: list[str] = acc["genes"]  # type: ignore[assignment]
+    sums: np.ndarray = acc["sums"]  # type: ignore[assignment]
+    cells: np.ndarray = acc["cells"]  # type: ignore[assignment]
+    if CONTROL not in targets:
         raise SystemExit("沒有累積到任何對照細胞 —— guide 命名可能不是 NTC-*")
 
     # ── 寫成 build_delta_table 吃得下的格式 ───────────────
-    order = [CONTROL] + sorted(t for t in sums if t != CONTROL)
-    X = np.vstack([sums[t] for t in order]).astype(np.float32)
+    ci = targets.index(CONTROL)
+    order = [ci] + [i for i in range(len(targets)) if i != ci]
+    X = sums[order].astype(np.float32)
+    labels = [targets[i] for i in order]
+    counts = cells[order]
+
     cpm = X / np.clip(X.sum(axis=1, keepdims=True), 1e-9, None) * 1e6
-    gpos = {g.upper(): j for j, g in enumerate(genes or [])}
+    gpos = {g.upper(): j for j, g in enumerate(genes)}
     ctrl_cpm = cpm[0]
-    fold = np.ones(len(order), dtype=np.float32)
-    for r, t in enumerate(order):
+    fold = np.ones(len(labels), dtype=np.float32)
+    for r, t in enumerate(labels):
         j = gpos.get(t)
         if j is not None and ctrl_cpm[j] > 0:
             fold[r] = cpm[r, j] / ctrl_cpm[j]
     fold[0] = 1.0
 
     obs = pd.DataFrame(
-        {
-            "num_cells_filtered": [cells.get(t, 0) for t in order],
-            "fold_expr": fold,
-        },
-        index=[f"{i}_{t}_CD4_GSE314342" for i, t in enumerate(order)],
+        {"num_cells_filtered": counts, "fold_expr": fold},
+        index=[f"{i}_{t}_CD4_GSE314342" for i, t in enumerate(labels)],
     )
-    var = pd.DataFrame({"gene_name": genes}, index=[f"g{i:06d}" for i in range(len(genes or []))])
+    var = pd.DataFrame({"gene_name": genes}, index=[f"g{i:06d}" for i in range(len(genes))])
     out = ad.AnnData(X, obs=obs, var=var)
     out.obs.index = out.obs.index.astype(object)
     out.var.index = out.var.index.astype(object)
@@ -253,13 +279,13 @@ def main() -> int:
     print(
         f"  指派率 {total_assigned:,}/{total_cells:,} ({total_assigned / max(total_cells, 1):.1%})"
     )
-    print(f"  對照細胞 {cells.get(CONTROL, 0):,}")
+    print(f"  對照細胞 {int(counts[0]):,}")
     off = [
         line.strip()
         for line in Path("data/reference/pert_counts.csv").read_text().splitlines()[1:]
         if line.strip()
     ]
-    have = {t.upper() for t in order}
+    have = {t.upper() for t in labels}
     print(f"  官方 300 覆蓋: {sum(1 for g in off if g.upper() in have)}")
     return 0
 
