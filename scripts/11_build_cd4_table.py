@@ -142,26 +142,35 @@ def accumulate(
         m = f["matrix"]
         ftype = np.array([x.decode() for x in m["features/feature_type"][:]])
         fname = np.array([x.decode() for x in m["features/name"][:]])
+        fid = np.array([x.decode() for x in m["features/id"][:]])
         gene_rows = np.flatnonzero(ftype == "Gene Expression")
         guide_rows = np.flatnonzero(ftype == "CRISPR Guide Capture")
         names = [str(g) for g in fname[gene_rows]]
+        ids = [str(g) for g in fid[gene_rows]]
         labels = [guide_target(g) or CONTROL for g in fname[guide_rows]]
 
         if acc.get("genes") is None:
             acc["genes"] = names
+            acc["gene_ids"] = ids
+            acc["id_pos"] = {g: i for i, g in enumerate(ids)}
             acc["targets"] = sorted(set(labels))
             acc["sums"] = np.zeros((len(acc["targets"]), len(gene_rows)), dtype=np.float64)
             acc["cells"] = np.zeros(len(acc["targets"]), dtype=np.int64)
-        elif acc["genes"] != names:
-            raise ValueError(f"{path.name} 的基因順序與先前的檔案不同 —— 不能直接累加")
+        elif set(ids) != set(acc["gene_ids"]):
+            raise ValueError(f"{path.name} 的基因**集合**與先前的檔案不同 —— 不能累加")
 
         tpos = {t: i for i, t in enumerate(acc["targets"])}
         guide_target_row = np.array([tpos[t] for t in labels], dtype=np.int64)
 
         is_gene = np.zeros(len(ftype), dtype=bool)
         is_gene[gene_rows] = True
+        # **不能假設各檔案的基因順序一致。** GSE314342 裡 R1 是 Ensembl 註解序
+        # (TSPAN6, TNMD, DPM1…), R2 的部分 lane 是基因組位置序 (SAMD11, NOC2L…)。
+        # 同樣 18,130 個基因、同樣的 ID, 只是排法不同 —— 直接累加會把每個基因的
+        # counts 加到錯的欄位, 而且不會報錯。用 gene ID 映射到固定順序。
+        id_pos: dict[str, int] = acc["id_pos"]  # type: ignore[assignment]
         gene_pos = np.full(len(ftype), -1, dtype=np.int64)
-        gene_pos[gene_rows] = np.arange(len(gene_rows))
+        gene_pos[gene_rows] = np.array([id_pos[g] for g in ids], dtype=np.int64)
         guide_pos = np.full(len(ftype), -1, dtype=np.int64)
         guide_pos[guide_rows] = np.arange(len(guide_rows))
 
