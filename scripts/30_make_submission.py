@@ -53,6 +53,11 @@ def main() -> int:
     ap.add_argument("--out-dir", type=Path, default=Path("submissions"))
     ap.add_argument("--contexts", default=",".join(VAL_CONTEXTS))
     ap.add_argument("--cells-per-pert", type=int, default=CELLS_PER_PERT)
+    ap.add_argument(
+        "--perts",
+        type=Path,
+        help="標的清單 CSV。**最終階段一定要指定** —— 預設是驗證階段的 300 個",
+    )
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument(
         "--delta-source",
@@ -64,7 +69,10 @@ def main() -> int:
 
     contexts = [c.strip() for c in args.contexts.split(",") if c.strip()]
     gene_space = GeneSpace.official()
-    targets = load_target_genes()
+    # **最終階段的 300 個標的與驗證階段不同**(2026-11-05 實測: 只重疊 129 個)。
+    # load_target_genes() 預設讀 data/reference/pert_counts.csv —— 那是驗證階段的。
+    # 不指定 --perts 就會用舊清單產生預測, 被 vcc prep 退回。
+    targets = load_target_genes(args.perts) if args.perts else load_target_genes()
     if args.model == "delta_lookup":
         if args.delta_source is None:
             raise SystemExit("delta_lookup 需要 --delta-source 指向 pseudo-bulk 檔案")
