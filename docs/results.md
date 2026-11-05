@@ -824,3 +824,47 @@ counts 是整數但 `count × fold_change` 不是。一顆細胞某基因 count=
 
 stored entries 2,057,773,781（舊版 2,086,123,310）—— 略低，與本機量到的
 密度變化（5,876 vs 5,952 /cell）吻合。
+
+
+---
+
+## 2026-11-05 · 最終階段提交（D/E/F）
+
+**entry `nPdmgESijOP4lQBzM8XS`，status published，23:40 UTC（截止前 19 分鐘）。**
+模型：`delta_lookup` λ=1.0 + 隨機取整 —— 與驗證階段最後一次提交同一組設定。
+
+```
+Partition:  test
+Panel:      vcc2026-test-1
+Anchor set: vcc2026-testD-r1 + vcc2026-testE-r1 + vcc2026-testF-r1
+```
+
+**最終分數要等官方公布得獎者才揭曉**，`vcc submit` 不回傳數字。
+
+### 三個差點毀掉提交的問題
+
+| # | 問題 | 後果 | 怎麼擋下的 |
+|---|---|---|---|
+| 1 | **最終 300 個標的與驗證階段只重疊 129 個** | `load_target_genes()` 預設讀 `data/reference/pert_counts.csv`（驗證清單），會用錯的基因產生預測 | 下載後第一件事就是比對兩份清單；加 `--perts` 參數 |
+| 2 | **`vcc` CLI 0.2.0 不認得 D/E/F** | `vcc prep` 直接拒絕：「Valid labels are A, B, C」 | `uv tool upgrade vcc-cli` → 0.3.0 |
+| 3 | 舊的 `.vcc` 擋住輸出 | prep 報 "Output already exists" | 改用 `-o final_DEF.vcc` |
+
+第 1 個最危險 —— 如果 `vcc prep` 沒有驗證標的清單，我們會交出一份用錯誤 300 個基因
+產生的預測，**而且每一步看起來都正常**。
+
+### 按計畫運作的部分
+
+- **context 標籤不可能弄反**：`context_label()` 從對照檔讀，dry-run 確認 D=120,000 / E=120,000 / F=120,000
+- **基因清單完全相同**（18,533），`GeneSpace` 不用動
+- **K562 gwps 對最終 300 的覆蓋是 277**（驗證階段 272），產檔時實際用到 273
+- 打包峰值 **29.6 GB RAM**（驗證階段是 17.7 GB）—— 8 GB 的 Mac 絕對跑不動
+
+### 時間線
+
+| 步驟 | 耗時 |
+|---|---|
+| `vcc datasets download controls-final`（614 MB） | 3 秒 |
+| 產生 h5ad（360,000 × 18,533） | 4:41 |
+| `vcc prep` | 2:40 |
+| 上傳 3.0 GiB | 3:51 |
+| 計分 | ~15 分 |
