@@ -1,40 +1,45 @@
-"""補上 delta 查表沒有涵蓋的基因。
+"""Fill in the genes the delta lookup table does not cover.
 
-## 為什麼
+## Why
 
-消融實驗顯示**基因覆蓋率是主要槓桿**（見 `docs/results.md`）——
-把 Replogle 表的基因遮掉一半, overall 在兩個 holdout 上都腰斬, 而且在 100%
-處毫無飽和跡象。Replogle 只量了 K562 裡有表現的 8,246 個基因, 所以我們的
-查表只覆蓋 **7,681 / 18,533（41%）**, 其餘 59% 一律預測「不變」。
+Ablation shows **gene coverage is the main lever** (see `docs/results.md`): masking half of
+the Replogle table's genes halves overall on both holdouts, with no sign of saturation at
+100%. Replogle only measured the 8,246 genes expressed in K562, so our lookup table covers
+only **7,681 / 18,533 (41%)** and predicts "no change" for the other 59%.
 
-沒有現成資料能補那 59%（Replogle 的單細胞版基因數與 pseudo-bulk 相同）。
-所以改用**插補**: 用有 delta 的基因去預測沒 delta 的基因。
+No existing dataset can fill that 59% (Replogle's single-cell version has the same gene count
+as the pseudo-bulk). So we **impute** instead: predict the genes without a delta from the ones that
+have one.
 
-## 怎麼做
+## How
 
-需要一份**同時量到兩類基因**的擾動資料當老師（目前只有 2025 VCC 的 H1,
-18,080 個基因 × 150 個擾動）。對每個未覆蓋的基因 u:
+This needs perturbation data that **measured both groups of genes** as the teacher (currently
+only 2025 VCC's H1: 18,080 genes x 150 perturbations). For every uncovered gene u:
 
-1. 在老師資料裡, 算 u 與每個已覆蓋基因 c 在各擾動之間的相關係數
-2. 取相關性最強的 k 個當鄰居（候選很多, 所以這一步一定會挑進假鄰居）
-3. 對這 k 個鄰居解 **ridge 回歸**, 得到係數
+1. In the teacher data, correlate u with every covered gene c across perturbations
+2. Take the k strongest as neighbours (there are many candidates, so this step will pick up false
+neighbours)
+3. Solve a **ridge regression** over those k neighbours to get the coefficients
 
-推論時: `log2fc[u] = Σ β_c · log2fc[c]`
+At inference: `log2fc[u] = sum of beta_c * log2fc[c]`
 
-第 3 步用 ridge 而不是直接拿相關係數當權重, 是因為第 2 步是從幾千個候選裡
-挑前 k 名 —— 純隨機也能挑出 |r|≈0.4 的假鄰居（多重比較）, 拿相關係數當權重
-等於把那些噪音原封不動加進預測。ridge 會依它們對殘差的實際貢獻壓低係數。
+Step 3 uses ridge rather than the correlations themselves as weights, because step 2 picks
+the top k out of several thousand candidates -- pure chance produces false neighbours at
+|r|~0.4 (multiple comparisons), and correlation weights would add that noise to the
+prediction untouched. Ridge shrinks them by their actual contribution to the residual.
 
-**這是一個真的從資料學出來的元件**, 不是規則。所以它的驗證必須用
-holdout 的擾動（`fit_perturbations` / 測試擾動要分開）, 否則就是在自我應驗。
+**This is a component genuinely learned from data**, not a rule. So its validation must use
+held-out perturbations (`fit_perturbations` and the test perturbations must be disjoint),
+otherwise it is self-fulfilling.
 
-## 已知的泛化風險
+## Known generalisation risk
 
-老師資料是 H1（胚胎幹細胞）, 但要套用的是 Jurkat / HeLa / 頭頸鱗癌。
-基因與基因之間的共同反應結構有多少是跨細胞類型守恆的, **我們無法用手上的
-資料驗證** —— RPE1 沒量到那些基因, 所以它當不了第二個 holdout。
+The teacher data is H1 (embryonic stem cells), but it gets applied to Jurkat / HeLa / head
+and neck squamous carcinoma. How much of the gene-gene co-response structure is conserved
+across cell types **we cannot validate with the data we have** -- RPE1 did not measure those
+genes, so it cannot serve as a second holdout.
 
-這一點必須誠實面對: H1 上的改善是**上界**。
+This has to be faced honestly: the improvement measured on H1 is an **upper bound**.
 """
 
 from __future__ import annotations
@@ -46,16 +51,16 @@ import numpy as np
 
 @dataclass
 class GeneImputer:
-    """把未覆蓋基因表示成已覆蓋基因的加權組合。"""
+    """Express uncovered genes as a weighted combination of covered ones."""
 
     targets: np.ndarray
-    """要補的基因在基因空間中的索引。"""
+    """Indices, in gene space, of the genes to fill in."""
 
     neighbours: np.ndarray
-    """(n_targets, k) 每個目標基因的鄰居索引（都是已覆蓋的基因）。"""
+    """(n_targets, k) neighbour indices per target gene (all covered genes)."""
 
     weights: np.ndarray
-    """(n_targets, k) ridge 回歸解出的係數。"""
+    """(n_targets, k) coefficients solved by ridge regression."""
 
     source: str
     n_fit_perturbations: int
@@ -64,14 +69,16 @@ class GeneImputer:
         return len(self.targets)
 
     def apply(self, log2fc: np.ndarray) -> np.ndarray:
-        """回傳補過未覆蓋基因的新向量。原本有值的位置不動。"""
+        """Return a new vector with the uncovered genes filled in. Positions that already had a
+        value are untouched.
+        """
         out = log2fc.astype(np.float32, copy=True)
         out[self.targets] = (log2fc[self.neighbours] * self.weights).sum(axis=1)
         return out
 
 
 def _zscore(mat: np.ndarray) -> np.ndarray:
-    """逐欄標準化, 常數欄回傳 0（那種基因沒有可用的訊號）。"""
+    """Standardise per column; constant columns return 0 (such a gene carries no usable signal)."""
     centred = mat - mat.mean(axis=0, keepdims=True)
     norm = np.sqrt((centred**2).sum(axis=0))
     return np.divide(centred, norm, out=np.zeros_like(centred), where=norm > 1e-9)
@@ -86,41 +93,44 @@ def build_gene_imputer(
     ridge_alpha: float = 1.0,
     source: str = "?",
 ) -> GeneImputer:
-    """從老師資料學出「已覆蓋基因 → 未覆蓋基因」的對應。
+    """Learn the "covered genes -> uncovered genes" mapping from the teacher data.
 
-    `teacher` 是 擾動 -> 長度 len(gene_space) 的 log2FC 向量, 沒量到的位置為 NaN。
-    `covered` 是 delta 查表真的有值的基因遮罩。
-    `fit_perturbations` 限定只用哪些擾動來學 —— **驗證時務必傳入**, 否則
-    測試用的擾動會洩漏進對應關係裡。
+    `teacher` maps perturbation -> a log2FC vector of length len(gene_space), NaN where not
+    measured.
+    `covered` is the mask of genes the delta lookup table actually has values for.
+    `fit_perturbations` restricts which perturbations are used to learn -- **always pass it when
+    validating**, otherwise the test perturbations leak into the mapping.
 
-    `ridge_alpha` 是正則化強度。H1 只有 150 個擾動而候選鄰居有數千個,
-    挑前 k 名必然混進假鄰居, 所以正則化是必要的而不是可選的。
+    `ridge_alpha` is the regularisation strength. H1 has only 150 perturbations against several
+    thousand candidate neighbours, so taking the top k inevitably mixes in false neighbours,
     """
     names = sorted(teacher) if fit_perturbations is None else sorted(fit_perturbations)
     missing = [n for n in names if n not in teacher]
     if missing:
-        raise ValueError(f"老師資料缺少這些擾動: {missing[:5]}")
+        raise ValueError(f"teacher data is missing these perturbations: {missing[:5]}")
     if len(names) < 10:
-        raise ValueError(f"擾動數太少學不出東西: {len(names)}")
+        raise ValueError(f"too few perturbations to learn anything: {len(names)}")
 
-    mat = np.stack([teacher[n] for n in names])  # (擾動, 基因)
+    mat = np.stack([teacher[n] for n in names])  # (perturbations, genes)
     measured = ~np.isnan(mat).any(axis=0)
-    src = np.flatnonzero(measured & covered)  # 可以當鄰居的
-    dst = np.flatnonzero(measured & ~covered)  # 要補的
+    src = np.flatnonzero(measured & covered)  # usable as neighbours
+    dst = np.flatnonzero(measured & ~covered)  # to be filled in
     if src.size == 0 or dst.size == 0:
-        raise ValueError(f"老師資料對不上: 可用鄰居 {src.size}, 待補 {dst.size}")
+        raise ValueError(
+            f"teacher data does not line up: {src.size} usable neighbours, {dst.size} to fill"
+        )
 
     zs = _zscore(mat[:, src])
     zd = _zscore(mat[:, dst])
-    corr = zd.T @ zs  # (待補, 鄰居) 的相關係數
+    corr = zd.T @ zs  # (to fill, neighbours) correlations
 
     k = min(k, src.size)
     order = np.argsort(-np.abs(corr), axis=1)[:, :k]
     neigh_idx = src[order]
 
-    # 逐基因解 ridge: β = (XᵀX + αI)⁻¹ Xᵀy
-    X = np.transpose(mat[:, neigh_idx], (1, 0, 2))  # (待補, 擾動, k)
-    y = mat[:, dst].T[:, :, None]  # (待補, 擾動, 1)
+    # Solve ridge per gene: beta = (XtX + alpha*I)^-1 Xty
+    X = np.transpose(mat[:, neigh_idx], (1, 0, 2))  # (to fill, perturbations, k)
+    y = mat[:, dst].T[:, :, None]  # (to fill, perturbations, 1)
     xtx = np.einsum("npk,npj->nkj", X, X)
     xty = np.einsum("npk,npj->nkj", X, y)[:, :, 0]
     xtx += ridge_alpha * np.eye(k, dtype=xtx.dtype)[None, :, :]
@@ -136,5 +146,5 @@ def build_gene_imputer(
 
 
 def impute_table(log2fc: dict[str, np.ndarray], imputer: GeneImputer) -> dict[str, np.ndarray]:
-    """把插補套用到整張 delta 查表。"""
+    """Apply the imputation to a whole delta lookup table."""
     return {k: imputer.apply(v) for k, v in log2fc.items()}

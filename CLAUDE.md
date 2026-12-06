@@ -1,165 +1,204 @@
-# VCC 2026 — 給 Claude 的專案脈絡
+# VCC 2026 — project context for Claude
 
-任何機器、任何 session 開始工作前先讀這份。**對話會消失，這個檔案不會。**
+Read this before starting work on any machine, in any session.
+**Conversations disappear; this file does not.**
 
-## 這是什麼
+> This repository was originally written in Traditional Chinese and was
+> translated to English in full. The Chinese originals are kept verbatim in
+> [`zh-original/`](zh-original/ABOUT.md) — reference only, never edited.
 
-Arc Institute [Virtual Cell Challenge 2026](https://virtualcellchallenge.org/)。
-兩人團隊，七週，**兩人都沒有 DL 經驗**。參賽的主要目的是**求職**，
-所以工程規範與可讀性的優先度等同於分數。
+## What this is
 
-- 2026-08-20 validation set 釋出（context A/B/C）— 已下載
-- **2026-10-22 final test set 釋出（D/E/F）— 最終排名只看這個**
-- 2026-11-05 最終提交截止
+Arc Institute [Virtual Cell Challenge 2026](https://virtualcellchallenge.org/).
+A two-person team, seven weeks, **neither of us has DL experience**. The main
+reason we are entering is **job hunting**, so engineering discipline and
+readability matter as much as the score does.
 
-## 絕對不要做的事
+- 2026-08-20 validation set released (contexts A/B/C) — downloaded
+- **2026-10-22 final test set released (D/E/F) — the final ranking only looks at this**
+- 2026-11-05 final submission deadline
 
-1. **不要 `sorted()` 基因。** 官方順序是 Ensembl 註解序（TSPAN6, TNMD, DPM1…），
-   不是字母序。權威來源是 `data/reference/gene_names.csv`。
-2. **不要把對照細胞放進提交檔。** 含 `non-targeting` 列 → 整份退回。
-   下載的對照細胞**只是模型輸入**。
-3. **不要 `log1p` / `normalize_total` 提交矩陣。** 計分在 counts space，
-   `.X` 必須是非負整數 raw counts。
-4. **不要動 `data/controls/`。** 631 MB 官方原始檔，唯讀，不進版控。
-5. **不要浪費提交額度。** 每隊每天只有 2 次（UTC 換日）。
+## Things never to do
 
-## 提交規格（2026-09-14 於官網 /evaluation 查證，非推測）
+1. **Do not `sorted()` the genes.** The official order is Ensembl annotation
+   order (TSPAN6, TNMD, DPM1, …), not alphabetical. The authoritative source is
+   `data/reference/gene_names.csv`.
+2. **Do not put control cells in the submission file.** Any `non-targeting` row
+   → the whole submission is rejected. The downloaded control cells are
+   **model input only**.
+3. **Do not `log1p` / `normalize_total` the submission matrix.** Scoring happens
+   in counts space; `.X` must be non-negative integer raw counts.
+4. **Do not touch `data/controls/`.** 631 MB of official raw files: read-only,
+   never version controlled.
+5. **Do not waste submission quota.** Two per team per day (rolls over at UTC
+   midnight).
 
-一個 h5ad 涵蓋三個 context，**360,000 × 18,533**（300 擾動 × 400 cells × 3 contexts）。
+## Submission spec (verified on the official site's /evaluation page 2026-09-14, not guesswork)
 
-- `obs["target_gene"]`：gene symbol（`ADNP`），不是 construct id（`ADNP-1`）
-- `obs["context"]`：A/B/C（最終階段 D/E/F）
-- stored entries ≤ 4,750,000,000（約 13,194/cell）；explicit zero 也算
-- 單顆細胞 count 總和 ≤ 1,000,000
-- **總細胞數 ≤ 400,000**（panel 剛好 360,000）
-- 產生提交檔用 `scripts/30_make_submission.py`。**必須串流寫檔** ——
-  未壓縮約 17 GB，8 GB 的機器放不進記憶體。實測 gzip-1 降到 5 GB 只多花 2.7 分鐘
+One h5ad covering all three contexts, **360,000 × 18,533**
+(300 perturbations × 400 cells × 3 contexts).
 
-### ⚠️ 打包提交檔需要大記憶體機器（實測峰值 17.7 GiB）
+- `obs["target_gene"]`: gene symbol (`ADNP`), not the construct id (`ADNP-1`)
+- `obs["context"]`: A/B/C (D/E/F in the final phase)
+- stored entries ≤ 4,750,000,000 (about 13,194/cell); explicit zeros count too
+- per-cell count total ≤ 1,000,000
+- **total cell count ≤ 400,000** (the panel is exactly 360,000)
+- Generate the submission with `scripts/30_make_submission.py`. **It must stream
+  to disk** — roughly 17 GB uncompressed, which will not fit in memory on an
+  8 GB machine. Measured: gzip-1 brings it down to 5 GB for only 2.7 minutes more.
 
-2026-09-15 實測。產生 h5ad 沒問題（串流寫檔，峰值 0.63 GB），
-`vcc prep --dry-run` 也全數通過。但 prep 真的要寫出 `.vcc` 時：
+### ⚠️ Packaging the submission needs a large-memory machine (measured peak 17.7 GiB)
+
+Measured 2026-09-15. Generating the h5ad is fine (streamed write, peak 0.63 GB),
+and `vcc prep --dry-run` passes everything. But when prep actually has to write
+the `.vcc`:
 
     This prediction has 2,086,123,310 stored entries (5,795 per cell);
     packaging it may need about 22 GiB of RAM, more than the ~8 GiB total
     on this machine. `vcc prep` may be killed by the OS with no error message.
 
-`vcc prep` 沒有串流或低記憶體模式（`--help` 裡沒有）。
+`vcc prep` has no streaming or low-memory mode (nothing in `--help`).
 
-**不要靠降低密度來繞過。** 要塞進 8 GB 得把每顆細胞的表現基因數從 5,795 砍到
-約 1,580 —— 那不是建模選擇，是把預測弄殘（看起來會像定序深度只有三分之一）。
-官方的密度上限是 13,200/cell，等於 Arc 預期提交檔就是這麼密。
+**Do not work around this by lowering density.** Fitting into 8 GB would mean
+cutting expressed genes per cell from 5,795 to about 1,580 — that is not a
+modelling choice, it is crippling the prediction (it would look like a third of
+the sequencing depth). The official density ceiling is 13,200/cell, which means
+Arc expects submissions to be exactly this dense.
 
-**2026-09-16 在 AWS `r6i.2xlarge`（61 GB RAM）上實測成功：**
+**Verified working on AWS `r6i.2xlarge` (61 GB RAM) on 2026-09-16:**
 
-| | dry-run | 真的打包 |
+| | dry-run | real packaging |
 |---|---|---|
-| 峰值 RSS | 17.7 GiB | **17.7 GiB** |
-| 耗時 | 1:16 | **2:46** |
-| 產出 | — | `.vcc` 3.1 GB |
+| Peak RSS | 17.7 GiB | **17.7 GiB** |
+| Wall time | 1:16 | **2:46** |
+| Output | — | `.vcc`, 3.1 GB |
 
-官方警告估 22 GiB，實際 17.7 GiB —— **仍是 Mac 可用量（約 5 GiB）的 3.5 倍**。
+The official warning estimated 22 GiB; the real figure is 17.7 GiB — **still 3.5×
+what is available on the Mac (about 5 GiB)**.
 
-整條管線在 EC2 上：下載 631 MB 4 秒 / 產生提交檔 4:24 / prep 2:46。
-同一個 seed 在 Mac 與 EC2 產生的 h5ad 位元相同（都是 4,953 MB、
-2,086,123,310 stored entries）。
+The whole pipeline on EC2: 631 MB download in 4 s / submission generated in 4:24 /
+prep in 2:46. The same seed produces a bit-identical h5ad on the Mac and on EC2
+(both 4,953 MB, 2,086,123,310 stored entries).
 
-→ 環境建置見 [`docs/aws_setup.md`](docs/aws_setup.md)。
+→ For environment setup see [`docs/aws_setup.md`](docs/aws_setup.md).
 
-### 最貴的錯誤：把 context 標籤弄反
+### The most expensive possible mistake: swapping the context labels
 
-官方 CLI 指南的原話 —— 標籤決定這顆細胞跟哪一份 held-out 資料比對，弄反了
-「每個指標都會退化到接近隨機，**看起來像模型很弱而不是有 bug**」，而且
-`vcc prep` 檢查得出三個 context 都在、卻**檢查不出 A 和 B 被交換**。
+Straight from the official CLI guide — the label decides which held-out dataset a
+cell is compared against, and getting it wrong means "every metric degrades
+towards random, **which looks like a weak model rather than a bug**". On top of
+that, `vcc prep` can verify that all three contexts are present but **cannot
+detect that A and B have been swapped**.
 
-→ context 一律用 `submit.package.context_label(control)` 從對照檔讀出來，
-絕不自己打字串。最終階段是 D/E/F，不要把 A/B/C 帶過去。
+→ Always read the context out of the control file with
+`submit.package.context_label(control)`. Never type the string yourself. The
+final phase is D/E/F; do not carry A/B/C over to it.
 
 ### CLI
 
-套件名是 **`vcc-cli`**（PyPI 上的 `vcc` 是 Varnish Custom Counters，裝錯會很麻煩）：
+The package is called **`vcc-cli`** (`vcc` on PyPI is Varnish Custom Counters,
+and installing that one is a real nuisance to undo):
 
 ```bash
-uv tool install vcc-cli          # 指令仍叫 vcc
-vcc login --token-stdin          # API key 從 portal → Account → Credentials
+uv tool install vcc-cli          # the command is still called vcc
+vcc login --token-stdin          # API key from portal → Account → Credentials
 vcc prep pred.h5ad -g data/controls/gene_names.csv \
-    --perts data/controls/pert_counts.csv --dry-run    # 只驗證不寫檔
+    --perts data/controls/pert_counts.csv --dry-run    # validate only, write nothing
 vcc submit pred.vcc -m "model v3" --wait
 ```
 
-`prep` 的 `-p` 是 `--pert-col`（欄位名），**不是** `--perts`（擾動清單）—— 這兩個很容易混。
-基因順序 prep 會自動修正，但其餘不合規一律擋下。
+`prep`'s `-p` is `--pert-col` (a column name), **not** `--perts` (the perturbation
+list) — the two are very easy to confuse. prep fixes gene order automatically,
+but blocks every other spec violation.
 
-## 本機評分 (`src/vcc/eval/harness.py`)
+## Local scoring (`src/vcc/eval/harness.py`)
 
-用官方 `cell-eval2` 的 `vcc2026` preset, 不自己重寫指標。三個實測發現的坑:
+Use the official `cell-eval2` `vcc2026` preset; do not reimplement the metrics.
+Three traps found by measurement:
 
-1. **preset 的 `pert_col` 預設是 `"target"`, 比賽用的是 `"target_gene"`。**
-   不覆寫不會報錯, 只會靜默算出無意義的分數。用 `official_config()`。
-2. **本機計分時預測必須帶對照列 —— 儘管提交檔嚴禁帶。**
-   `cell_eval2.io.validate_pair` 要求兩邊擾動集合完全相同。用 `attach_controls()`。
-3. **`pdex` 是必要的不是加速選項。** 沒有它 cell-eval2 退回 scanpy 算 DE,
-   官方明說「DE numbers differ between engines」—— 本機分數會與線上對不上。
-   **2026-09-19 起 `official_config()` 明確鎖 `de.backend="pdex"`**（有測試守著）。
-   預設的 `"auto"` 會依機器有沒有 CUDA 換引擎 —— 在 GPU 機器上跑同一個模型
-   會拿到不同分數, 所有既有基線就不可比。在 GPU 機器上被 cell-eval2 擋下來才發現。
+1. **The preset's `pert_col` defaults to `"target"`; the challenge uses
+   `"target_gene"`.** Not overriding it raises no error — it just silently
+   computes a meaningless score. Use `official_config()`.
+2. **Local scoring requires the prediction to carry control rows — even though
+   the submission file strictly forbids them.** `cell_eval2.io.validate_pair`
+   requires both sides to have identical perturbation sets. Use
+   `attach_controls()`.
+3. **`pdex` is required, not a speed option.** Without it cell-eval2 falls back
+   to scanpy for DE, and the organisers state outright that "DE numbers differ
+   between engines" — local scores would not match the leaderboard.
+   **Since 2026-09-19 `official_config()` pins `de.backend="pdex"` explicitly**
+   (with a test guarding it). The default `"auto"` switches engine depending on
+   whether the machine has CUDA — running the same model on a GPU machine would
+   give a different score and make every existing baseline incomparable. We only
+   found this when cell-eval2 blocked us on a GPU machine.
 
-mock challenge 的效應要夠強 (`n_downstream` 預設 300)。太弱時評分器會 raise
-「this reference panel carries no measurable aggregate effect」—— 那是**題目不合格**,
-不是模型的問題。
+The mock challenge's effect has to be strong enough (`n_downstream` defaults to
+300). When it is too weak the scorer raises "this reference panel carries no
+measurable aggregate effect" — that means **the task itself is invalid**, not
+that the model is bad.
 
-## 評分
+## Scoring
 
-`cell-eval2` 的 `vcc2026` profile，六個指標：`pds` `mse` `nmae` `fid` `reach` `jac`
-（一個表現、一個辨別、**四個打 differential expression**）。
-被擾動基因自己那列全部排除。
+`cell-eval2`'s `vcc2026` profile, six metrics: `pds` `mse` `nmae` `fid` `reach`
+`jac` (one for expression, one for discrimination, **four hitting differential
+expression**). The perturbed gene's own row is excluded throughout.
 
-**Reference-scaled，這是今年最重要的設計：**
+**Reference-scaled, which is this year's most important design decision:**
 
 ```
-0 = 與該 context 的平均譜持平      1 = 與真實重複實驗持平
+0 = level with that context's mean profile      1 = level with a real replicate experiment
 ```
 
-總分 = 6 指標 × 3 contexts = 18 個數字的**未加權平均**。
+The total is the **unweighted mean of 18 numbers**: 6 metrics × 3 contexts.
 
-- **交平均譜在定義上就是 0 分** → `mean_baseline` 是座標原點，不是「差的 baseline」
-- 負分正常，不是 bug。1.0 不是上限，五個指標上不封頂
-- 絕不要把分數讀成「% 正確」
-- 驗證與最終階段分數**不可比**（不同細胞系、不同 panel、`pds` 是 panel 內排名）
+- **Submitting the mean profile scores 0 by definition** → `mean_baseline` is the
+  origin of the coordinate system, not "a bad baseline"
+- Negative scores are normal, not a bug. 1.0 is not a ceiling; five of the
+  metrics are unbounded above
+- Never read the score as "% correct"
+- Validation and final-phase scores are **not comparable** (different cell lines,
+  different panel, and `pds` is a within-panel ranking)
 
-## 資料
+## Data
 
-程式碼進版控，資料不進。路徑用 `configs/data.yaml` 或 `VCC_DATA_DIR` 指定。
+Code is version controlled; data is not. Specify the path via `configs/data.yaml`
+or `VCC_DATA_DIR`.
 
-三個 context 的身分（2026-09-16 以 HPA 1,206 條細胞株全轉錄體比對確認，
-非官方公告但證據很強）：
+The identity of the three contexts (confirmed 2026-09-16 by whole-transcriptome
+comparison against HPA's 1,206 cell lines — not an official announcement, but the
+evidence is strong):
 
-| Context | 身分 | rho |
+| Context | Identity | rho |
 |---|---|---|
-| **A** | **Jurkat**（T 細胞白血病） | 0.888 |
-| **B** | **HeLa**（子宮頸癌，HPV+） | 0.860 |
-| **C** | **頭頸部鱗狀細胞癌**（最像 CAL-33） | 0.853 |
+| **A** | **Jurkat** (T-cell leukaemia) | 0.888 |
+| **B** | **HeLa** (cervical cancer, HPV+) | 0.860 |
+| **C** | **Head and neck squamous cell carcinoma** (closest to CAL-33) | 0.853 |
 
-context 間 pseudobulk 相關性僅 0.75–0.84。詳見 `docs/context_identity.md`。
-**D/E/F 釋出時立刻重跑 `scripts/02_identify_contexts.py`。**
+Pseudobulk correlation between contexts is only 0.75–0.84. See
+`docs/context_identity.md` for details.
+**Re-run `scripts/02_identify_contexts.py` the moment D/E/F are released.**
 
-完整盤點見 `docs/data_inventory.md`。重跑：`python scripts/00_inspect_controls.py`
+Full inventory in `docs/data_inventory.md`. To regenerate:
+`python scripts/00_inspect_controls.py`
 
-## 開發
+## Development
 
 ```bash
 uv sync --all-extras
-uv run pytest tests/ -q      # 不需要 631 MB 資料
+uv run pytest tests/ -q      # does not need the 631 MB of data
 uv run ruff check .
 ```
 
-- `src/vcc/contracts.py` 是最重要的檔案。改它的 PR **兩人都要 review**（見 CODEOWNERS）
-- `notebooks/` 不可被 `src/` import。探索完就搬進 `src/`
-- 兩台筆電（macOS + Windows）都會發 PR → **路徑一律用 `pathlib`**，不要寫死分隔符號
-- 重大決定寫進 `docs/decisions.md`，附日期與理由
+- `src/vcc/contracts.py` is the most important file in the repo. PRs that change
+  it need **review from both of us** (see CODEOWNERS)
+- `notebooks/` must not be imported by `src/`. Once exploration is done, move the
+  code into `src/`
+- PRs come from two laptops (macOS + Windows) → **always use `pathlib`**, never
+  hard-code separators
+- Write major decisions into `docs/decisions.md`, with the date and the reasoning
 
-## 工具選型（求職導向）
+## Tool choices (job-hunting oriented)
 
-優先採用同時是「比賽需要」與「業界職缺會寫」的：
-**scanpy / anndata / pertpy / scvi-tools / decoupler**。
-不堆砌講不出所以然的 foundation model 關鍵字。
+Prefer things that are both "what the challenge needs" and "what job ads list":
+**scanpy / anndata / pertpy / scvi-tools / decoupler**.
+Do not pile up foundation-model buzzwords we cannot explain.

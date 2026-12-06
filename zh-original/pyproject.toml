@@ -1,0 +1,72 @@
+[project]
+name = "vcc"
+version = "0.1.0"
+description = "Arc Institute Virtual Cell Challenge 2026"
+requires-python = ">=3.12"
+dependencies = [
+    "anndata>=0.10",
+    "scanpy>=1.10",
+    "h5py>=3.10",
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "pandas>=2.0",
+    "pyyaml>=6.0",
+]
+
+# 單細胞 / 擾動分析 —— 同時是比賽需要的與業界職缺會寫的
+[project.optional-dependencies]
+sc = [
+    "pertpy>=1.3",          # 擾動分析: DE、擾動空間距離、response 分析
+    "scvi-tools>=1.5",      # 機率模型整合/批次校正 (PyTorch 底)
+    "decoupler>=1.8",       # pathway 活性
+    "pydeseq2>=0.4",        # DE
+]
+track = ["wandb>=0.17"]
+
+# 官方評分器 —— 與 Arc 線上跑的是同一套程式碼。
+# 注意: PyPI 上的 `vcc` 是 Varnish Custom Counters, 不是比賽的 CLI, 千萬別裝。
+# 沒有 pdex 時 cell-eval2 會退回 scanpy 算 DE —— 官方明說「DE numbers differ
+# between engines」, 那會讓本機分數與線上不一致, 所以它是必要的不是加速選項。
+score = ["cell-eval2>=0.16", "pdex>=0.3"]
+
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6",
+    "mypy>=1.10",
+    "ipykernel>=6.29",      # VS Code 的 # %% 互動執行 / notebook
+    "nbstripout>=0.7",      # commit 時自動剝掉 notebook 輸出
+    "matplotlib>=3.8",
+    "seaborn>=0.13",
+]
+report = [
+    "jupytext>=1.16",       # `# %%` 的 .py <-> .ipynb 互轉
+    "nbconvert>=7.16",      # .ipynb -> HTML (圖表以 base64 內嵌, 單檔可分享)
+    "nbformat>=5.10",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/vcc"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+# docs/ 是散文, 裡面的程式碼片段是刻意簡化的示意, 不受 lint 管轄
+extend-exclude = ["docs/"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+# notebooks/ 是 `# %%` cell 格式: 單獨一行的運算式就是要顯示它 (B018),
+# import 也常在中途才出現 (E402)。這是 cell 工作流的慣例, 不是壞味道。
+"notebooks/*" = ["B018", "E402"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "slow: 真的跑官方評分器 (會做 DE)。CI 會跑, 本機趕時間可用 -m 'not slow' 跳過",
+]

@@ -1,29 +1,33 @@
 #!/usr/bin/env python3
-"""目前的模型在 TF 標的上是不是已經沒有 headroom？
+"""Is there any headroom left for the current model on TF targets?
 
-2026-09-17 量到 TF 擾動的跨細胞株轉移顯著比非 TF 差 (中位 r 0.041 vs 0.099,
-`scripts/05_tf_transfer.py`)。接著的問題是: **要不要在模型裡對 TF 用不同的參數?**
+On 2026-09-17 we measured that TF perturbations transfer across cell lines significantly worse
+than non-TFs (median r 0.041 vs 0.099, `scripts/05_tf_transfer.py`). The next question is:
+**should the model use different parameters for TFs?**
 
-在 delta 查表裡「對某個擾動比較沒信心」唯一能做的是把它的 log2FC 縮小。
-而均勻 shrinkage 已經掃描過 —— λ 越小 pds/nmae/fid/reach 單調變差
-(`docs/decisions.md`)。所以先問一個更基本的問題, 不要直接寫 shrinkage:
+In a delta lookup table, the only way to express "less confidence in this perturbation" is to
+shrink its log2FC. And uniform shrinkage has already been swept -- the smaller lambda, the
+monotonically worse pds/nmae/fid/reach (`docs/decisions.md`). So ask a more basic question first:
 
-    目前模型在那 62 個 TF 上的分數是多少?
+    what does the current model score on those 62 TFs?
 
-  - 已經 ≈0 或負 → 沒有 headroom, 縮小只會更負, 這條路確認關閉
-  - 意外地不差    → 上面的推論有問題, 值得重看
+  - already ~0 or negative -> no headroom; shrinking only makes it more negative, this route is
+  closed
+  - unexpectedly decent     -> the reasoning above is flawed and worth revisiting
 
-做法是把 per-perturbation 指標依 TF / 非 TF 切開, 兩邊**各自**對同一條
-baseline 做 reference scaling, 得到與排行榜同尺度的子集分數。
+The method is to split the per-perturbation metrics into TF / non-TF and reference-scale each
+side **separately** against the same baseline, giving subset scores on the leaderboard's scale.
 
     uv run python scripts/06_tf_subset_scores.py \
         --holdout /data/public/rpe1_raw_singlecell.h5ad
 
-⚠️ 需要單細胞 holdout (8-15 GB) 與約 32 GB RAM —— 在雲端機器上跑, 不是本機。
+⚠️ Needs a single-cell holdout (8-15 GB) and about 32 GB of RAM -- run it on the cloud
+machine, not locally.
 
-⚠️ `pds` 是 panel 內排名, 逐擾動的值是**對照完整 panel**算出來的。
-    這裡的子集聚合是那些列的條件平均, 不是把 panel 換成只有 TF 重算 ——
-    後者會回答一個不同的問題 (「只比 TF 的話有多難」), 我們要的是前者。
+⚠️ `pds` is a within-panel ranking, and the per-perturbation values are computed **against the
+    full panel**. The subset aggregate here is a conditional mean over those rows, not a
+    recomputation with a TF-only panel -- the latter answers a different question ("how hard is
+    it among TFs only"), and we want the former.
 """
 
 from __future__ import annotations
@@ -46,7 +50,8 @@ from vcc.data.gene_classes import composition, is_transcription_factor
 from vcc.eval.harness import METRIC_SHORT_NAMES, baseline_reference, evaluate
 from vcc.models.delta_lookup import DeltaLookupModel
 
-# build_mock 住在 04 裡。第三個腳本要用的話就該搬進 src/vcc/eval/, 目前兩個, 先借用。
+# build_mock lives in 04. If a third script needs it, it should move into src/vcc/eval/; with two,
+# borrow it.
 sys.path.insert(0, str(Path(__file__).parent))
 build_mock = import_module("04_mock_challenge").build_mock
 
@@ -60,14 +65,14 @@ def build_panel(
     tf_fraction: float,
     rng: np.random.Generator,
 ) -> list[str]:
-    """挑一份 panel: **全部的 TF**, 加上抽到指定比例的非 TF。
+    """Pick a panel: **every TF**, plus non-TFs sampled to a given proportion.
 
-    為什麼不用隨機 panel: TF 只佔 holdout 可用擾動的 1.5%, 隨機抽 200 個
-    只會抽到 3 個 TF —— 沒有檢定力。
+    Why not a random panel: TFs are only 1.5% of the holdout's usable perturbations, so sampling
+    200 at random yields 3 TFs -- no statistical power.
 
-    為什麼不用 50/50 平衡: `pds` 是 **panel 內排名**, panel 的組成會改變難度。
-    官方 300 個標的裡 TF 佔 20.7%, 所以這裡也對齊到約 21% —— 讓 TF 那些列
-    面對的競爭對手結構跟真實比賽一樣。
+    Why not a balanced 50/50: `pds` is a **within-panel ranking**, so panel composition changes the
+    difficulty. TFs are 20.7% of the official 300 targets, so match about 21% here too -- giving the
+    TF rows the same competitive structure as the real challenge.
     """
     backed = ad.read_h5ad(path, backed="r")
     col = next(
@@ -89,32 +94,34 @@ def build_panel(
     tf = sorted(s for s in usable if is_transcription_factor(s))
     non_tf = sorted(s for s in usable if not is_transcription_factor(s))
     if not tf:
-        raise ValueError("這個 holdout 一個 TF 都沒有, 換一個")
+        raise ValueError("this holdout has no TFs at all; pick another one")
 
     # n_tf / (n_tf + n_non) = tf_fraction  ->  n_non = n_tf * (1/f - 1)
     n_non = min(len(non_tf), round(len(tf) * (1.0 / tf_fraction - 1.0)))
     picked_non = sorted(rng.choice(non_tf, n_non, replace=False).tolist())
     panel = sorted(tf + picked_non)
-    print(f"  可用擾動 {len(usable):,}  (TF {len(tf)} / 非 TF {len(non_tf):,})")
-    print(f"  panel {len(panel)} 個: TF {len(tf)} ({len(tf) / len(panel):.1%}) + 非 TF {n_non}")
+    print(f"  usable perturbations {len(usable):,}  (TF {len(tf)} / non-TF {len(non_tf):,})")
+    print(f"  panel of {len(panel)}: TF {len(tf)} ({len(tf) / len(panel):.1%}) + non-TF {n_non}")
     return panel
 
 
 def pert_column(frame: pl.DataFrame) -> str:
-    """逐擾動結果表的擾動欄位名。cell-eval2 版本間有差異, 逐一試。"""
+    """Name of the perturbation column in the per-perturbation table. It varies across cell-eval2
+    versions; try each.
+    """
     for cand in ("target", "target_gene", "perturbation", "pert"):
         if cand in frame.columns:
             return cand
-    raise ValueError(f"找不到擾動欄位, 有: {frame.columns}")
+    raise ValueError(f"no perturbation column found; available: {frame.columns}")
 
 
 def subset_scores(
     user: pl.DataFrame, base: pl.DataFrame, keep: set[str], col: str
 ) -> dict[str, float]:
-    """把兩邊都限縮到 `keep` 這些擾動, 再算 reference-scaled 分數。
+    """Restrict both sides to the perturbations in `keep`, then compute reference-scaled scores.
 
-    baseline 必須用**同一個子集**重新聚合 —— 拿全 panel 的 baseline 去除
-    子集的 user 值, 分母對不上, 出來的數字沒有意義。
+    The baseline must be re-aggregated over **the same subset** -- dividing the subset's user values
+    by a full-panel baseline mismatches the denominator and the number means nothing.
     """
     u = user.filter(pl.col(col).is_in(list(keep)))
     b = base.filter(pl.col(col).is_in(list(keep)))
@@ -134,14 +141,14 @@ def main() -> int:
         "--holdout",
         type=Path,
         required=True,
-        help="當作「沒見過的細胞株」的單細胞資料 (H1 hESC 或 RPE1)",
+        help="single-cell data to treat as the 'unseen cell line' (H1 hESC or RPE1)",
     )
     ap.add_argument("--k562", type=Path, default=Path("data/public/K562_gwps_raw_bulk.h5ad"))
     ap.add_argument(
         "--tf-fraction",
         type=float,
         default=0.21,
-        help="panel 裡 TF 的佔比。預設對齊官方 300 個標的的 20.7%%",
+        help="proportion of TFs in the panel. Defaults to the official 300 targets' 20.7%%",
     )
     ap.add_argument("--cells-per-target", type=int, default=150)
     ap.add_argument("--n-control", type=int, default=3000)
@@ -150,12 +157,12 @@ def main() -> int:
 
     gene_space = GeneSpace.official()
 
-    print("建 K562 delta 查表")
+    print("building the K562 delta lookup table")
     t = time.time()
     table = build_delta_table(args.k562, gene_space)
-    print(f"  {len(table):,} 個擾動  {time.time() - t:.1f}s")
+    print(f"  {len(table):,} perturbations  {time.time() - t:.1f}s")
 
-    print(f"\n從 {args.holdout.name} 挑 panel")
+    print(f"\npicking a panel from {args.holdout.name}")
     panel = build_panel(
         args.holdout,
         gene_space,
@@ -165,7 +172,7 @@ def main() -> int:
         rng=np.random.default_rng(args.seed),
     )
 
-    print("\n造題")
+    print("\nbuilding the task")
     request, truth = build_mock(
         args.holdout,
         gene_space,
@@ -177,10 +184,10 @@ def main() -> int:
         targets=panel,
     )
 
-    print("\n算 baseline 基準線（官方的 0 分點）")
+    print("\ncomputing the baseline reference (the official 0 point)")
     t = time.time()
     base = baseline_reference(truth)
-    print(f"  完成 {time.time() - t:.0f}s")
+    print(f"  done in {time.time() - t:.0f}s")
 
     model = DeltaLookupModel(table, shrinkage=1.0, seed=args.seed)
     model.name = "delta_lookup(λ=1)"
@@ -200,22 +207,23 @@ def main() -> int:
     comp = composition(targets)
     tf = {t for t in targets if is_transcription_factor(t)}
     non_tf = set(targets) - tf
-    print(f"\n題目 {comp['total']} 個標的: TF {len(tf)} / 非 TF {len(non_tf)}")
+    print(f"\ntask has {comp['total']} targets: TF {len(tf)} / non-TF {len(non_tf)}")
     if len(tf) < 15:
-        print("⚠️ TF 太少, 子集分數不可信。加大 --n-targets 再跑一次")
+        print("⚠️ too few TFs, the subset scores are untrustworthy. Raise --n-targets and re-run")
 
     rows = []
-    for name, keep in (("全部", set(targets)), ("TF", tf), ("非 TF", non_tf)):
+    for name, keep in (("all", set(targets)), ("TF", tf), ("non-TF", non_tf)):
         s = subset_scores(res.per_pert, base_pert, keep, col)
         if s:
-            rows.append({"子集": name, "n": len(keep), **s})
+            rows.append({"subset": name, "n": len(keep), **s})
 
-    order = ["子集", "n", "overall", *METRIC_SHORT_NAMES.values()]
+    order = ["subset", "n", "overall", *METRIC_SHORT_NAMES.values()]
     out = pl.DataFrame(rows).select([c for c in order if c in rows[0]])
     print("\n" + str(out))
     print(
-        "\n判讀: TF 的 overall 若已 ≈0 或為負 → 沒有 headroom,\n"
-        "      對 TF 做 shrinkage 只會讓它更負 (幅度不是失分的地方, 方向才是)。"
+        "\nreading: if the TFs' overall is already ~0 or negative -> there is no headroom,\n"
+        "      and shrinking TFs only makes it more negative "
+        "(magnitude is not where the points go, direction is)."
     )
     return 0
 

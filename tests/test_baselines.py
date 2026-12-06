@@ -1,4 +1,4 @@
-"""Baseline 模型測試。"""
+"""Baseline model tests."""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ def test_prediction_satisfies_contract(model_cls, request_: PredictionRequest) -
 
 @pytest.mark.parametrize("model_cls", MODELS, ids=lambda c: c.name)
 def test_deterministic(model_cls, request_: PredictionRequest) -> None:
-    """同一個 seed 必須產生完全一樣的結果, 不然實驗無法重現。"""
+    """The same seed must produce exactly the same result, or experiments are not reproducible."""
     a = model_cls(seed=7).predict(request_)
     b = model_cls(seed=7).predict(request_)
     assert (a.X != b.X).nnz == 0
@@ -53,7 +53,7 @@ def test_seed_changes_output(model_cls, request_: PredictionRequest) -> None:
 
 @pytest.mark.parametrize("model_cls", MODELS, ids=lambda c: c.name)
 def test_counts_are_integers(model_cls, request_: PredictionRequest) -> None:
-    """提交檔要求整數 raw counts, 小數會被退回。"""
+    """Submissions require integer raw counts; fractions are rejected."""
     data = model_cls(seed=0).predict(request_).X.data
     assert np.all(data == np.floor(data))
     assert data.dtype == np.float32
@@ -61,7 +61,7 @@ def test_counts_are_integers(model_cls, request_: PredictionRequest) -> None:
 
 @pytest.mark.parametrize("model_cls", MODELS, ids=lambda c: c.name)
 def test_never_emits_control_rows(model_cls, request_: PredictionRequest) -> None:
-    """含 non-targeting 列的提交會被整份退回。"""
+    """A submission containing non-targeting rows is rejected outright."""
     labels = set(model_cls(seed=0).predict(request_).obs[PERT_COL].astype(str))
     assert CONTROL_LABEL not in labels
 
@@ -74,7 +74,7 @@ def test_library_size_under_cap(model_cls, request_: PredictionRequest) -> None:
 
 @pytest.mark.parametrize("model_cls", MODELS, ids=lambda c: c.name)
 def test_cells_are_not_identical(model_cls, request_: PredictionRequest) -> None:
-    """400 顆一模一樣的細胞變異數為 0, 分佈類指標會掛掉。"""
+    """400 identical cells have zero variance, which breaks the distribution metrics."""
     pred = model_cls(seed=0).predict(request_)
     first = pred[pred.obs[PERT_COL].astype(str) == request_.targets[0]]
     assert (first.X[0] != first.X[1]).nnz > 0
@@ -83,10 +83,10 @@ def test_cells_are_not_identical(model_cls, request_: PredictionRequest) -> None
 def test_mean_baseline_matches_basal_composition(
     basal: ad.AnnData, gene_space: GeneSpace, targets: list[str]
 ) -> None:
-    """MeanBaseline 是 multinomial 重抽樣, pseudobulk 應該貼近 basal。
+    """MeanBaseline is multinomial resampling, so its pseudobulk should track basal closely.
 
-    用比其他測試多的細胞數 —— 少量細胞的 pseudobulk 抽樣噪音會蓋過要驗的性質
-    (100 顆時 r 只有 0.98, 那是樣本數不足不是模型有問題)。
+    Uses more cells than the other tests -- with few cells, pseudobulk sampling noise drowns out
+    the property under test (at 100 cells r is only 0.98, which is too few samples, not a bug).
     """
     sub = targets[:4]
     request_ = PredictionRequest(
@@ -104,7 +104,7 @@ def test_mean_baseline_matches_basal_composition(
 
 
 def test_control_sample_reuses_real_cells(request_: PredictionRequest) -> None:
-    """ControlSampleModel 抽的是真細胞, 每一列都該能在 basal 裡找到。"""
+    """ControlSampleModel draws real cells, so every row should be findable in basal."""
     pred = ControlSampleModel(seed=0).predict(request_)
     basal_rows = {tuple(request_.basal.X[i].indices) for i in range(request_.basal.n_obs)}
     assert all(tuple(pred.X[i].indices) in basal_rows for i in range(0, pred.n_obs, 7))

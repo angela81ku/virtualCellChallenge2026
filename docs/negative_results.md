@@ -1,308 +1,360 @@
-# 七個否定結果
+# Seven negative results
 
-2026-09-16 · 兩天內試了七個建模想法，七個都在本機被否決。
+2026-09-16 · Seven modelling ideas tried in two days; all seven rejected locally.
 
-目前最好的模型仍然是第一天寫出來的最簡單版本：一張從公開 Perturb-seq 算出來的
-log2FC 查表，套到真實對照細胞上（`src/vcc/models/delta_lookup.py`）。
+The best model is still the simplest version, written on day one: one log2FC lookup table
+computed from public Perturb-seq, applied to real control cells
+(`src/vcc/models/delta_lookup.py`).
 
-七個想法不是隨機亂試的，每一個都有清楚的生物學理由。但每一個都被同一件事擋住：
-**擾動效應跨細胞株的守恆程度只有 r≈0.10**。在這個訊噪比下，任何需要
-「先估一個量、再用它去修正」的方法，估計誤差都比它想修的訊號大。
+The seven ideas were not random stabs -- each had a clear biological rationale. But each was
+blocked by the same thing: **perturbation effects are conserved across cell lines only at
+r~0.10**. At that signal-to-noise ratio, any method that needs to "estimate a quantity first,
+then use it to correct something" has an estimation error larger than the signal it is trying to
+correct.
 
-寫下來的理由有三個：
+There are three reasons to write this down:
 
-- 這七個實驗**沒有花掉任何一次官方提交額度**（每隊每天只有 2 次）。
-  能做到這件事，靠的是一個先驗證過的本機評估迴圈。
-- 其中一個想法在第一個 holdout 上是**正分**，換一個 holdout 就翻成負分。
-  那是資料洩漏的指紋，不是雜訊。如果只有一個 holdout，它會被當成改進提交上去。
-- 否定結果告訴我們下一步不該做什麼。七個都在同一個模型族內，而且全部撞到同一面牆
-  —— 結論是要換模型族，不是繼續調這一族。
+- These seven experiments **spent no official submission quota at all** (only 2 per team per
+  day). What made that possible was a local evaluation loop that had been validated first.
+- One of the ideas scored **positive** on the first holdout and flipped negative on another.
+  That is the fingerprint of data leakage, not noise. With only one holdout it would have been
+  treated as an improvement and submitted.
+- Negative results tell us what not to do next. All seven were inside the same model family and
+  all hit the same wall -- the conclusion is to change model family, not to keep tuning this one.
 
 ---
 
-## 1. 評估迴圈
+## 1. The evaluation loop
 
-七個實驗一次官方額度都沒花。這是整件事裡唯一真正成功的工程，先記在前面。
+Seven experiments, zero official quota spent. This is the one piece of engineering here that
+genuinely worked, so it goes first.
 
-每隊每天只能提交 2 次，而且驗證階段的分數跟最終階段不可比（不同細胞系、不同
-panel、`pds` 是 panel 內排名）。把提交當成實驗工具是行不通的。所以先建一個本機的
-仿真比賽（`scripts/04_mock_challenge.py`）：
+A team can submit twice a day, and validation scores are not comparable with final-phase scores
+(different cell lines, a different panel, and `pds` is a within-panel ranking). Treating
+submissions as an experimental instrument simply does not work. So we built a local simulated
+challenge first (`scripts/04_mock_challenge.py`):
 
-1. 從四條有公開 Perturb-seq 的細胞株裡抽掉一條當 holdout
-2. 用剩下三條建 delta 查表
-3. 預測 holdout 的 300 個擾動
-4. 拿 holdout 的真實資料當答案，丟給 `cell-eval2` 的 `vcc2026` preset
+1. Take one of the four cell lines with public Perturb-seq out as the holdout
+2. Build a delta lookup table from the remaining three
+3. Predict the holdout's 300 perturbations
+4. Use the holdout's real data as the answer and hand it to `cell-eval2`'s `vcc2026` preset
 
-關鍵在於第 4 步用的是**官方同一個計分器、同一個 preset**，不是自己重寫的指標
-（見 `src/vcc/eval/harness.py` 與 CLAUDE.md 記的三個坑）。一次完整評估約 40 秒。
+The key is that step 4 uses **the same official scorer with the same preset**, not metrics we
+reimplemented (see `src/vcc/eval/harness.py` and the three traps recorded in CLAUDE.md). A full
+evaluation takes about 40 seconds.
 
-### 兩個獨立 holdout
+### Two independent holdouts
 
-不是一個，是兩個：**H1 hESC**（來自 2025 年 VCC 公開資料）跟 **RPE1**。
-兩條線的譜系差很遠，一個方法要是真的抓到守恆的生物訊號，兩邊應該都會好。
+Not one, two: **H1 hESC** (from the public 2025 VCC data) and **RPE1**. The two lines are far
+apart in lineage, so a method that genuinely captures conserved biological signal should improve
+both.
 
-這個對照後來直接擋下一個錯誤。**一個方法在 RPE1 上加分、在 H1 上扣分，就是資料洩漏的
-指紋** —— 它學到的是用來建表那幾條細胞株的私有結構，不是通用規律。
-第 1 個否定結果就是這樣被拆穿的。
+That control later blocked a mistake outright. **A method that gains on RPE1 and loses on H1 is
+showing the fingerprint of data leakage** -- what it learned is the private structure of the cell
+lines used to build the table, not a general rule. That is exactly how negative result #1 was
+exposed.
 
-### 本機迴圈的可信度驗證
+### Validating that the local loop is trustworthy
 
-本機分數如果跟線上對不上，這整套就沒意義。實際跟過兩次提交：
+If local scores do not track the leaderboard, none of this means anything. We followed two real
+submissions:
 
-| 模型 | 本機預期 | 線上 `overall` | 名次 |
+| Model | Local expectation | Online `overall` | Rank |
 |---|---|---|---|
-| `control_sample` | 明顯負分 | -0.3143 | 884 |
-| `delta_lookup` | 明顯改善，`pds` / `fid` / `reach` 向上 | **+0.0272** | **530** |
+| `control_sample` | clearly negative | -0.3143 | 884 |
+| `delta_lookup` | clear improvement, `pds` / `fid` / `reach` up | **+0.0272** | **530** |
 
-本機仿真**把三個指標的變化方向都猜對了**。絕對值對不上（本機 H1 是 +0.1418，
-線上只有 +0.0272）—— 因為線上是三個更陸生的細胞株。但本機迴圈的用途是**排序**，
-不是預測絕對分數，這樣就夠了。
-
----
-
-## 2. 基線：delta 查表
-
-被否決的七個想法都是在改這個模型。先講它的邏輯，否則後面的失敗看不懂。
-
-它不學習。它就是一張表加一個乘法：
-
-1. **建表（離線）** —— 從公開 Perturb-seq 資料算 pseudo-bulk，對每個被打下的基因，
-   算出它造成的全轉錄組 log2FC 向量（相對於同一批的非靶向對照）。多條細胞株取平均。
-2. **預測（線上）** —— 從官方給的對照細胞有放回抽樣 400 顆，每顆逐基因乘上
-   `2^log2FC`，再四捨五入回整數 count。
-
-這個設計有兩個刻意的選擇。第一，底層用的是**真實對照細胞**，不是平均譜重抽 ——
-dropout 模式、library size 分佈、細胞週期的潛在異質性全部是真的，只有擾動效應是套上去的。
-第二，預測的是比值而不是絕對表現量，所以目標細胞株的 baseline 表現自動被尊重。
-
-這個模型背後的假設只有一句話：**打下同一個基因，在不同細胞株裡造成的下游效應是守恆的**。
-七個失敗實驗全部是在試著放鬆這句話 —— 改成「部分守恆」、「有條件地守恆」、
-「可以從 context 推出來」。都沒有成功。
-
-目前的參數：`shrinkage = 1.0`（不縮）、`max_abs_log2fc = 3.0`（只擋極端值）、不做基因篩選。
-每一個額外的旋鈕都是試過才轉回預設的。
+The local simulation **got the direction of all three metrics right**. The absolute values do not
+match (local H1 is +0.1418 against only +0.0272 online) -- because the online contexts are three
+more adherent cell lines. But the local loop's job is **ranking**, not predicting absolute
+scores, and for that it is good enough.
 
 ---
 
-## 3. 七個否定結果
+## 2. The baseline: the delta lookup table
 
-全部在 H1 hESC 這個乾淨 holdout 上量，基線是 `delta_lookup` 的 `overall` **+0.1418**。
-表裡的數字是相對基線的變化。
+All seven rejected ideas were modifications of this model. Its logic comes first, or the failures
+below make no sense.
 
-| # | 想法 | H1 變化 | 診斷 |
+It does not learn. It is a table plus a multiplication:
+
+1. **Build the table (offline)** -- compute pseudo-bulk from public Perturb-seq, and for each
+   knocked-down gene compute the transcriptome-wide log2FC vector it causes (relative to the
+   non-targeting controls in the same batch). Average over several cell lines.
+2. **Predict (online)** -- sample 400 cells with replacement from the official control cells and
+   multiply each cell gene-wise by `2^log2FC`, then round back to integer counts.
+
+Two choices here are deliberate. First, the substrate is **real control cells**, not resampling
+from a mean profile -- dropout patterns, library size distribution and latent cell-cycle
+heterogeneity are all real, and only the perturbation effect is applied on top. Second, what is
+predicted is a ratio rather than an absolute expression level, so the target cell line's baseline
+expression is respected automatically.
+
+The assumption behind this model is a single sentence: **knocking down the same gene produces
+conserved downstream effects across different cell lines**. All seven failed experiments were
+attempts to relax that sentence -- into "partially conserved", "conditionally conserved", or
+"derivable from the context". None succeeded.
+
+Current parameters: `shrinkage = 1.0` (no shrinkage), `max_abs_log2fc = 3.0` (clipping extremes
+only), and no gene filtering. Every additional knob was tried and turned back to its default.
+
+---
+
+## 3. The seven negative results
+
+All measured on the clean H1 hESC holdout, with `delta_lookup`'s `overall` of **+0.1418** as the
+baseline. The numbers in the table are changes relative to that baseline.
+
+| # | Idea | H1 change | Diagnosis |
 |---|---|---|---|
-| 1 | 信心縮放（2 條細胞株） | -0.0032 | 資料洩漏 |
-| 2 | 禁止零表現基因上調 | -0.0009 | 雜訊 |
-| 3 | 反應異質性 | -0.013 … -0.130 | 打的是一個贏不了的指標 |
-| 4 | 信心縮放（4 條細胞株） | +0.0015 | 信心本身估不準 |
-| 5 | guide 平均 | -0.0012 | 沒有材料可平均 |
-| 6 | 基因插補 | -0.00002 | 誤差相乘 |
-| 7 | Context 適應 | -0.013 | 目標函數錯配 |
+| 1 | Confidence scaling (2 cell lines) | -0.0032 | data leakage |
+| 2 | Forbid upregulation of zero-expression genes | -0.0009 | noise |
+| 3 | Response heterogeneity | -0.013 … -0.130 | targeting an unwinnable metric |
+| 4 | Confidence scaling (4 cell lines) | +0.0015 | the confidence itself cannot be estimated |
+| 5 | Guide averaging | -0.0012 | no material to average |
+| 6 | Gene imputation | -0.00002 | errors multiply |
+| 7 | Context adaptation | -0.013 | objective mismatch |
 
-七個裡只有一個是正的，而且 +0.0015 小於雜訊。
+Only one of the seven is positive, and +0.0015 is below the noise floor.
 
-### 1. 信心縮放（2 條細胞株）—— 學到了私有結構
+### 1. Confidence scaling (2 cell lines) -- it learned private structure
 
-**想法**：不是每個基因的效應都一樣可信。如果一個基因在 K562 跟 RPE1 裡的反應一致，
-就相信它；不一致就把它的預測縮向 0。按每個基因的跨細胞株相關係數當權重。
+**Idea**: not every gene's effect is equally trustworthy. If a gene responds consistently in K562
+and RPE1, trust it; if not, shrink its prediction towards 0. Use each gene's cross-cell-line
+correlation as the weight.
 
-**結果**：在 RPE1 holdout 上加分。在 H1 上 **-0.0032**。
+**Result**: gains on the RPE1 holdout. **-0.0032** on H1.
 
-**機制**：權重是從 K562 跟 RPE1 這兩條線算出來的，而 RPE1 又是 holdout 之一。
-所以它學到的是這兩條線共享、但不延伸到第三條線的結構。這是教科書式的洩漏，
-而且它的指紋很具體：**兩個 holdout 給出相反的排名**。只有一個 holdout 的話，
-這個想法會被當成改進提交上去。
+**Mechanism**: the weights were computed from K562 and RPE1, and RPE1 is itself one of the
+holdouts. So what it learned is structure shared by those two lines that does not extend to a
+third. This is textbook leakage, and its fingerprint is very specific: **the two holdouts give
+opposite rankings**. With only one holdout, this idea would have been treated as an improvement
+and submitted.
 
-### 2. 禁止零表現基因上調 —— 雜訊
+### 2. Forbid upregulation of zero-expression genes -- noise
 
-**想法**：對照細胞裡 count 為 0 的基因，乘上 `2^log2FC` 還是 0，但四捨五入時有機會
-被推成 1。禁掉這種憑空出現的表現。
+**Idea**: a gene at count 0 in a control cell is still 0 after multiplying by `2^log2FC`, but
+rounding gives it a chance of being pushed to 1. Forbid expression appearing out of nowhere.
 
-**結果**：**-0.0009**。
+**Result**: **-0.0009**.
 
-**機制**：這個差異比換一個隨機種子的波動還小。它不是一個失敗的想法，是一個
-**沒有效果的**想法 —— 值得記下來是因為它看起來很像應該有用。
+**Mechanism**: that difference is smaller than the fluctuation from changing the random seed. It
+is not a failed idea, it is an idea **with no effect** -- worth recording because it looks very
+much like it ought to work.
 
-### 3. 反應異質性 —— 打了一個贏不了的指標
+### 3. Response heterogeneity -- it targeted an unwinnable metric
 
-**想法**：真實 CRISPRi 裡不是每顆細胞都被打下。有一部分細胞逃掉了，長得跟對照一樣。
-所以只對一部分細胞套效應，其餘保持原樣，這樣預測的細胞間變異會更像真實資料。
+**Idea**: in real CRISPRi not every cell is knocked down. Some escape and look like controls. So
+apply the effect to only some cells and leave the rest untouched, making the prediction's
+cell-to-cell variation more like the real data.
 
-**結果**：`responder_fraction` 從 1.0 一路調到 0.3，分數單調下降，**-0.013 到 -0.130**。
+**Result**: dialling `responder_fraction` from 1.0 down to 0.3, the score falls monotonically,
+**-0.013 to -0.130**.
 
-**機制**：這個想法生物學上是對的，但它想改善的是 `mse`，而 `mse` 是六個指標裡唯一
-被限在 [0, 1] 的。實測下來它**從頭到尾都是 0.0**，不管怎麼調 —— 分母是真實重複實驗的
-細胞間變異，而那個變異大到任何細胞層級的建模都碰不到門檻。同時套效應的細胞變少會直接
-稀釋掉 pseudo-bulk 的 log2FC，把四個 DE 指標全部拉低。
-**花代價去救一個結構上動不了的指標。**
+**Mechanism**: the idea is biologically right, but what it tries to improve is `mse`, and `mse`
+is the only one of the six metrics bounded to [0, 1]. Measured, it is **0.0 throughout**, no
+matter the setting -- its denominator is the cell-to-cell variation of a real replicate
+experiment, and that variation is so large that no cell-level modelling reaches the threshold.
+Meanwhile, having fewer cells carry the effect directly dilutes the pseudo-bulk log2FC and drags
+all four DE metrics down. **Paying a price to rescue a metric that is structurally immovable.**
 
-### 4. 信心縮放（4 條細胞株）—— 信心本身估不準
+### 4. Confidence scaling (4 cell lines) -- the confidence itself cannot be estimated
 
-**想法**：第 1 個想法失敗是因為只用兩條線算信心。拿四條線算應該就能估出真正守恆的那部分。
+**Idea**: idea #1 failed because the confidence came from only two lines. Four lines should let
+us estimate the genuinely conserved part.
 
-**結果**：**+0.0015**。方向對了，但幅度在雜訊裡。
+**Result**: **+0.0015**. The direction is right, but the magnitude is inside the noise.
 
-**機制**：用四條線確實消掉了洩漏（兩個 holdout 這次同向）。但守恆訊號本身的強度只有
-**r≈0.12**。按一個 r≈0.12 的量去分配權重，權重本身的估計誤差跟它想修正的訊號一樣大。
-這是後面十分之九失敗的同一個形狀。
+**Mechanism**: four lines did eliminate the leakage (this time both holdouts move together). But
+the conserved signal's own strength is only **r~0.12**. Allocating weights by a quantity at
+r~0.12 means the weights' own estimation error is as large as the signal they are meant to
+correct. This is the same shape as nine tenths of the failures that follow.
 
-### 5. guide 平均 —— 沒有材料可平均
+### 5. Guide averaging -- no material to average
 
-**想法**：同一個目標基因常常有多條 sgRNA。把它們平均可以消掉 off-target 跟 guide 效率的差異。
+**Idea**: the same target gene often has several sgRNAs. Averaging them cancels off-target
+effects and guide-efficiency differences.
 
-**結果**：H1 **-0.0012**，RPE1 **-0.012**。
+**Result**: H1 **-0.0012**, RPE1 **-0.012**.
 
-**機制**：先去數了一下 —— 只有 **8% 的目標基因真的有一條以上的 guide**。剩下 92% 的
-「平均」沒有任何作用，而那 8% 的基因被改了、其餘沒改，反而在 panel 內製造出不一致的尺度。
-`pds` 是 panel 內排名，對這種不一致很敏感。
-**先查母體大小再寫程式，這個實驗本來可以不用做。**
+**Mechanism**: we counted first -- only **8% of target genes actually have more than one guide**.
+"Averaging" does nothing for the other 92%, while those 8% get modified and the rest do not,
+creating an inconsistent scale within the panel. `pds` is a within-panel ranking and is very
+sensitive to that inconsistency.
+**Check the population size before writing code; this experiment need not have been run.**
 
-### 6. 基因插補 —— 誤差相乘
+### 6. Gene imputation -- errors multiply
 
-**想法**：查表只蓋到官方 18,533 個基因裡的 41%，其餘只能預測「沒效應」。用基因間的
-共表現關係，從有覆蓋的基因推出沒覆蓋的。用 ridge 回歸，每個目標基因取 top-k 相關的
-已覆蓋基因當特徵（`src/vcc/data/imputation.py`）。
+**Idea**: the lookup table covers only 41% of the official 18,533 genes, and the rest can only
+predict "no effect". Use gene-gene co-expression to infer the uncovered genes from the covered
+ones. Ridge regression, with each target gene's top-k correlated covered genes as features
+(`src/vcc/data/imputation.py`).
 
-**結果**：覆蓋率 41% → 98%。分數變化 **-0.00002**。
+**Result**: coverage 41% → 98%. Score change **-0.00002**.
 
-**機制**：這是七個裡最清楚的一個。來源基因本身的跨細胞株守恆只有 **r = 0.123**，
-插補完之後的基因只剩 **r = 0.014**（理論上限 0.334）。兩個不確定性相乘：共表現關係
-本身不完美，乘上來源訊號已經很弱，出來的東西跟 0 沒區別。
-**覆蓋率從 41% 拉到 98% 是一個很漂亮的數字，而它什麼也不代表。**
+**Mechanism**: this is the clearest of the seven. The source genes' own cross-cell-line
+conservation is only **r = 0.123**, and the imputed genes come out at **r = 0.014** (theoretical
+ceiling 0.334). Two uncertainties multiply: the co-expression relationship is imperfect to begin
+with, and multiplying it by an already-weak source signal gives something indistinguishable
+from 0. **Raising coverage from 41% to 98% is a beautiful number that means nothing.**
 
-### 7. Context 適應 —— 目標函數錯配
+### 7. Context adaptation -- objective mismatch
 
-**想法**：不要假設效應守恆，改成**學效應怎麼隨細胞株改變**。每個基因一個四項線性模型：
-`α·e + β·Δbase + γ·e·Δbase + δ`，其中 `e` 是來源效應、`Δbase` 是目標跟來源細胞株的
-baseline 表現差異。在三條線上用最小二乘擬合（`src/vcc/models/context_adapt.py`）。
+**Idea**: instead of assuming the effect is conserved, **learn how the effect changes with cell
+line**. A four-term linear model per gene: `alpha*e + beta*Delta base + gamma*e*Delta base +
+delta`, where `e` is the source effect and `Delta base` is the baseline expression difference
+between target and source cell line. Fit by least squares across three lines
+(`src/vcc/models/context_adapt.py`).
 
-**結果**：**-0.013**。試了三個版本（完整四項、`preserve_magnitude`、只留與擾動相關的項）
-都是負的。
+**Result**: **-0.013**. Three versions were tried (all four terms, `preserve_magnitude`, and
+keeping only the perturbation-dependent terms) and all were negative.
 
-**機制**：最小二乘最小化的是 log2FC 的平方誤差，但 `pds` 對大小完全不敏感。
-這兩個目標不一致，而且往相反方向拉：
+**Mechanism**: least squares minimises squared error of log2FC, but `pds` is completely
+insensitive to magnitude. The two objectives are inconsistent and pull in opposite directions:
 
-- 擬合出來的 `α` 中位數只有 **0.130**，**99.2% 的基因 `α` < 0.5**。最小二乘發現
-  「把效應調小」就能降低平方誤差 —— 對 `nmae` 有幫助，對 `pds` 完全白做。
-- `β·Δbase` 跟 `δ` 這兩項**跟擾動不相干** —— 對 300 個擾動都加同一個向量。加上去之後
-  所有預測都往同一個方向偏，彼此的 cosine 距離全部變近，`pds` 的辨別力直接崩掉。
+- The fitted `alpha` has a median of only **0.130**, with **99.2% of genes at `alpha` < 0.5**.
+  Least squares discovered that "make the effect smaller" reduces squared error -- helpful for
+  `nmae`, entirely wasted on `pds`.
+- The `beta*Delta base` and `delta` terms are **independent of the perturbation** -- they add the
+  same vector to all 300 perturbations. Once added, every prediction shifts in the same
+  direction, all their pairwise cosine distances shrink, and `pds`' discrimination collapses
+  outright.
 
-把這兩項拿掉、只留 `e·(α + γ·Δbase)` 之後分數有回來一些，但還是比不過「不適應」。
-
----
-
-## 4. 貫穿全部的那個數字
-
-七個失敗看起來各自獨立，但它們撞的是同一面牆。先量了四條細胞株兩兩之間的轉移：
-用 A 條線的 log2FC 直接當 B 條線的預測，量 `overall`（`scripts/03_measure_transfer.py`）。
-
-**十二個非對角組合全部落在 0.056 到 0.091 之間。**
-
-這個結果比它的絕對值更重要的是它的**平坦**：
-
-- K562 → Jurkat（都是懸浮生長的血液系細胞）是 **+0.089**。
-- 跨譜系的組合（造血 → 上皮）也在同一個區間。
-
-譜系相近沒有紅利。這推翻了一個很自然的直覺 —— 我們本來以為要找跟目標 context 譜系
-接近的來源細胞株。不用。也因為這樣，用 RPE1 跟 H1 hESC 當 holdout 是公平的：
-它們跟真正的比賽 context 一樣遠。
-
-換成相關係數講，同一個基因被打下時，兩條細胞株的下游效應向量相關只有 **r ≈ 0.10**。
-這就是那面牆。詳見 `docs/transfer.md`。
-
-### 這個數字怎麼解釋七個失敗
-
-七個想法裡有五個（1、2、4、6、7）的形狀一模一樣：
-**先估一個額外的量，再用它去修正預測**。
-
-但那個「額外的量」只能從同一批 r≈0.10 的資料裡估。信心權重、迴歸係數 `α`、
-共表現鄰居，三個都是如此。估計誤差會跟它想修正的訊號同數量級，所以改善期望值是 0，
-而雜訊是真的。
-
-還有一個獨立的佐證：**三種不同的權重推導方式 —— 跨細胞株相關、最小二乘係數、
-共表現回歸 —— 算出來的改善幅度都是 ≈ 0**。三條獨立路徑收斂到同一個結論，
-那不是實作問題，是資料裡沒有那個訊號。
-
-### 那什麼是有用的？
-
-同一套工具量了一個對照實驗：把查表的基因覆蓋率人為降低。H1 的 `overall` 從完整覆蓋的
-**0.142** 一路掉到只剩十分之一覆蓋的 **0.018**。
-
-所以覆蓋率確實是瓶頸 —— 但是是**真測量過**的覆蓋率。這正好解釋了第 6 個實驗：
-插補把覆蓋率從 41% 拉到 98%，分數卻不動，因為插補出來的不是量測，是推測。
-
-**它把下一步講得很清楚：要進步就要更多真實量測的擾動資料，不是從現有資料裡榨出更多統計量。**
+Removing those two terms and keeping only `e*(alpha + gamma*Delta base)` recovered some of the
+score, but still could not beat "no adaptation".
 
 ---
 
-## 5. 方法論上學到的
+## 4. The one number running through all of it
 
-四件事。前兩件是實驗設計，後兩件是工程紀律。
+The seven failures look independent, but they hit the same wall. We first measured pairwise
+transfer between the four cell lines: use line A's log2FC directly as the prediction for line B
+and measure `overall` (`scripts/03_measure_transfer.py`).
 
-### 洩漏的指紋是「兩個 holdout 給出相反的排名」
+**All twelve off-diagonal combinations land between 0.056 and 0.091.**
 
-洩漏不會讓分數看起來可疑，它讓分數看起來**很好**。第 1 個想法在 RPE1 上是一個乾淨的改進，
-沒有任何警訊。
+More important than the absolute value is how **flat** that result is:
 
-抓到它的不是任何檢查，是**第二個譜系不同的 holdout**。一個 holdout 只能告訴你分數，
-兩個才能告訴你這個分數能不能延伸。多花的那些時間（下載 15.5 GB 的 2025 年資料、
-跨年度對齊基因空間）是這兩天裡回報最高的投資。
+- K562 → Jurkat (both suspension-growing haematopoietic cells) is **+0.089**.
+- Cross-lineage combinations (haematopoietic → epithelial) sit in the same range.
 
-### A/B 比較要隔離隨機數
+Lineage proximity pays no dividend. That refutes a very natural intuition -- we had assumed we
+needed source cell lines close in lineage to the target context. We do not. It also means that
+using RPE1 and H1 hESC as holdouts is fair: they are just as far from the real challenge contexts.
 
-最初的實作裡，抽細胞、加噪音、選 responder 共用同一個 `Generator`。打開一個選項會改變
-後面所有抽樣 —— 你量到的差異一部分是選項，一部分是**抽到不同的細胞**。在差異本來就只有
-0.001 量級的時候，這個污染比訊號大。
+Stated as a correlation: when the same gene is knocked down, the downstream effect vectors of two
+cell lines correlate at only **r ~ 0.10**. That is the wall. Details in `docs/transfer.md`.
 
-修法是三個獨立 RNG（`seed`、`seed + 1_000_003`、`seed + 2_000_003`），加一個測試：
-**關掉一個選項時，輸出矩陣必須與基線逐位相同**。這個測試後來接住了兩次意外的行為改變。
+### How that number explains all seven failures
 
-### 確認你最佳化的是評分器在看的東西
+Five of the seven ideas (1, 2, 4, 6, 7) have exactly the same shape:
+**estimate an extra quantity first, then use it to correct the prediction**.
 
-第 3 跟第 7 個失敗是同一種：實作完全正確，它們真的改善了目標。只是目標選錯了。
+But that "extra quantity" can only be estimated from the same r~0.10 data. The confidence
+weights, the regression coefficient `alpha`, the co-expression neighbours -- all three. The
+estimation error ends up the same order of magnitude as the signal it is meant to correct, so the
+expected improvement is 0 while the noise is real.
 
-- 反應異質性改善的是細胞間變異結構 → 進 `mse` → `mse` 結構上卡在 0.0。
-- Context 適應最小化 log2FC 平方誤差 → 進 `nmae` → 但 `pds` 對大小完全不敏感，
-  而且常數項會直接崩掉 `pds` 的辨別力。
+There is one more independent piece of evidence: **three different weight derivations --
+cross-cell-line correlation, least-squares coefficients, co-expression regression -- all produce
+improvements of ~ 0**. Three independent routes converging on the same conclusion is not an
+implementation problem; the signal is not in the data.
 
-先把「這個改動會走到哪一個指標、那個指標現在是多少」寫下來，這兩個實驗都可以不用做。
+### So what does work?
 
-### 驗證程式改動要看行為，不是看文字
+The same tooling measured a control experiment: artificially lower the lookup table's gene
+coverage. H1's `overall` falls from **0.142** at full coverage all the way to **0.018** at a tenth
+of it.
 
-兩個真實的陣亡：
+So coverage really is the bottleneck -- but it is **actually measured** coverage. That explains
+experiment #6 exactly: imputation pulled coverage from 41% to 98% and the score did not move,
+because what imputation produces is not measurement, it is inference.
 
-- 加一個 `--confidence-source` 參數時，字串取代靜默失敗（格式化工具已經改過那段文字）。
-  import 跟使用都進去了，argparse 沒有。用 `grep` 查得到假的肯定 —— 因為同名字串在別處。
-  **要跑 `--help`，不是 `grep`。**
-- 基因名大小寫。官方基因空間裡有 **301 個像 `C1orf112` 這種混合大小寫**的名字，直接對比
-  會靜默地掉掉它們。接住它的是一個斷言 `498 != 500` 的測試。官方評分器對無法解析的基因
-  只會警告，而且明說這「CAN inflate its score」—— 所以本機分數會向上偏，比報錯更難發現。
+**It makes the next step very clear: progress needs more real measured perturbation data, not
+more statistics squeezed out of the data we have.**
 
 ---
 
-## 附錄：STATE（2026-09-19）
+## 5. What we learned methodologically
 
-七個否決之後剩下的大問題是「要不要換模型族」。GPU 配額核准後量了，答案是**不要**。
+Four things. The first two are experimental design; the last two are engineering discipline.
 
-### 兩個獨立的阻礙
+### Leakage's fingerprint is "the two holdouts give opposite rankings"
 
-**一、預訓練 checkpoint 不能提交。** Arc 的 `arcinstitute/ST-HVG-Replogle` 用
-`pert_rep: onehot`，詞彙表是 2,024 個 Replogle essential 基因：
+Leakage does not make a score look suspicious, it makes it look **good**. Idea #1 was a clean
+improvement on RPE1, with no warning sign whatsoever.
+
+What caught it was not any check, it was **a second holdout from a different lineage**. One
+holdout can only tell you the score; two can tell you whether the score extends. The extra time
+spent (downloading 15.5 GB of 2025 data, aligning gene spaces across years) was the
+highest-return investment of those two days.
+
+### A/B comparisons must isolate their random numbers
+
+In the first implementation, sampling cells, adding noise and picking responders all shared one
+`Generator`. Turning on one option changed every subsequent draw -- so part of the difference you
+measure is the option and part is **drawing different cells**. When the difference is only of
+order 0.001 to begin with, that contamination is larger than the signal.
+
+The fix is three independent RNGs (`seed`, `seed + 1_000_003`, `seed + 2_000_003`) plus a test:
+**with an option turned off, the output matrix must be bit-identical to the baseline**. That test
+later caught two accidental behaviour changes.
+
+### Confirm you are optimising what the scorer looks at
+
+Failures #3 and #7 are the same kind: the implementation was completely correct and they really
+did improve their objective. The objective was just the wrong one.
+
+- Response heterogeneity improves cell-to-cell variation structure → feeds `mse` → `mse` is
+  structurally stuck at 0.0.
+- Context adaptation minimises squared error of log2FC → feeds `nmae` → but `pds` is completely
+  insensitive to magnitude, and the constant terms collapse `pds`' discrimination outright.
+
+Writing down "which metric will this change reach, and what is that metric now" first would have
+made both experiments unnecessary.
+
+### Verify code changes by behaviour, not by text
+
+Two real casualties:
+
+- When adding a `--confidence-source` argument, a string replacement failed silently (a
+  formatting tool had already rewritten that text). The import and the usage went in; the
+  argparse entry did not. `grep` gave a false positive -- because the same string appeared
+  elsewhere. **Run `--help`, do not `grep`.**
+- Gene name casing. The official gene space has **301 mixed-case names like `C1orf112`**, and a
+  direct comparison drops them silently. What caught it was a test asserting `498 != 500`. The
+  official scorer only warns about genes it cannot resolve, and states plainly that this "CAN
+  inflate its score" -- so local scores would be biased upwards, which is harder to notice than
+  an error.
+
+---
+
+## Appendix: STATE (2026-09-19)
+
+After the seven rejections, the remaining big question was whether to change model family. Once
+the GPU quota was approved we measured it, and the answer is **no**.
+
+### Two independent blockers
+
+**One, the pretrained checkpoint cannot be submitted.** Arc's `arcinstitute/ST-HVG-Replogle` uses
+`pert_rep: onehot`, with a vocabulary of 2,024 Replogle essential genes:
 
 | | |
 |---|---|
-| RPE1 單細胞 ∩ 詞彙表 | 2,022 / 2,394 ✅ |
-| **官方 300 ∩ 詞彙表** | **0** ❌ |
-| 官方 300 ∩ K562 gwps | 272 ✅ |
+| RPE1 single-cell ∩ vocabulary | 2,022 / 2,394 ✅ |
+| **official 300 ∩ vocabulary** | **0** ❌ |
+| official 300 ∩ K562 gwps | 272 ✅ |
 
-config 裡的 `replogle_nogwps_v2` 說明它訓練時刻意排除了 K562 gwps —— 而那是唯一涵蓋官方標的的
-資料集。one-hot 對沒見過的擾動沒有任何向量，不是預測得差，是預測不了。這跟三份公開單細胞資料
-與官方 300 零重疊是同一個設計。
+The config's `replogle_nogwps_v2` shows it deliberately excluded K562 gwps during training -- and
+that is the only dataset covering the official targets. A one-hot has no vector at all for an
+unseen perturbation: it is not predicting badly, it cannot predict. This is the same design as
+the zero overlap between the three public single-cell datasets and the official 300.
 
-**二、架構 benchmark 輸很多。** 用 `zeroshot/rpe1` checkpoint（訓練時看過 K562+Jurkat+HepG2、
-RPE1 整條 holdout）跑我們的 RPE1 mock，跟 `delta_lookup` 資訊條件對等：
+**Two, it loses the architecture benchmark badly.** Running the `zeroshot/rpe1` checkpoint (which
+saw K562+Jurkat+HepG2 during training, with RPE1 held out entirely) on our RPE1 mock, on equal
+information terms with `delta_lookup`:
 
-| 指標 | STATE zeroshot | delta_lookup |
+| Metric | STATE zeroshot | delta_lookup |
 |---|---|---|
 | **overall** | **-0.0135** | **+0.1310** |
 | `pds` | +0.077 | **+0.492** |
@@ -312,172 +364,208 @@ RPE1 整條 holdout）跑我們的 RPE1 mock，跟 `delta_lookup` 資訊條件�
 | `jac` | **+0.031** | +0.008 |
 | `mse` | 0 | 0 |
 
-`overall` 是負的 —— 比交 context 平均譜還差。
+`overall` is negative -- worse than submitting the context mean profile.
 
-### 但結果不是單向的
+### But the result is not one-sided
 
-STATE 在兩個 DE 指標上**贏**。讀法：**它抓到「哪些基因會動、往哪個方向動」，
-抓不到「哪個擾動是哪個」。** `pds` 是 panel 內排名，0.077 表示它對不同擾動產生的預測太相似。
-這跟 onehot 表示法一致 —— 模型靠 one-hot 記住每個擾動，泛化到新 context 時擾動間的區別塌掉。
+STATE **wins** on two DE metrics. The reading: **it captures "which genes move and in which
+direction" but not "which perturbation is which".** `pds` is a within-panel ranking, and 0.077
+means the predictions it produces for different perturbations are too similar. That is consistent
+with the onehot representation -- the model memorises each perturbation via its one-hot, and when
+generalising to a new context the distinction between perturbations collapses.
 
-三個對 STATE 不利的不對等（所以 -0.0135 是下界）：只輸出 2,000 個 HVG、其中只有 1,877 在官方
-基因空間內、而且是現成 checkpoint 不是為這個任務調的。自己訓練會更好 —— 但要從 -0.0135 追過
-+0.131 不是調參，而 `pds` 0.077 說問題在擾動表示法這個核心設計。
+Three asymmetries work against STATE (so -0.0135 is a lower bound): it outputs only 2,000 HVGs,
+only 1,877 of which are inside the official gene space, and it is an off-the-shelf checkpoint
+rather than one tuned for this task. Training our own would do better -- but getting from -0.0135
+past +0.131 is not a matter of tuning, and `pds` at 0.077 says the problem lies in the core
+design choice of perturbation representation.
 
-### 附帶抓到一個真實風險
+### It also caught a real risk in passing
 
-`cell-eval2` 的 `de.backend` 預設 `"auto"`：有 CUDA 用 gpudge、沒有用 pdex。官方明說
-「DE numbers differ between engines」。**如果它在 GPU 機器上默默切換，今天所有數字都會跟既有
-基線不可比，而且看不出來。** 它選擇拒絕執行而不是 fallback，救了我們一次。
-`official_config()` 現在鎖死 `pdex`，有測試守著。
+`cell-eval2`'s `de.backend` defaults to `"auto"`: gpudge with CUDA, pdex without. The organisers
+state outright that "DE numbers differ between engines". **If it had switched silently on a GPU
+machine, every number today would be incomparable with the existing baselines, invisibly.** It
+chose to refuse to run rather than fall back, and that saved us once.
+`official_config()` now pins `pdex`, with a test guarding it.
 
 ---
 
-## 6. 下一步
+## 6. Next steps
 
-七個否決共同指向一個結論：**這個模型族已經調到底了**。它的假設是「效應守恆」，
-而守恆只有 r≈0.10。繼續在表上加權重、加修正項，預期改善是 0。
+The seven rejections point at one conclusion: **this model family is tuned out**. Its assumption
+is "the effect is conserved", and conservation is only r~0.10. Adding more weights and correction
+terms to the table has an expected improvement of 0.
 
-剩下三條路，依優先序排：
+Three routes remain, in priority order:
 
-| 路徑 | 理由 | 風險 |
+| Route | Rationale | Risk |
 |---|---|---|
-| 更多真實量測的擾動細胞株進查表 | 覆蓋率消融實驗是唯一量到大效應的變因（0.142 vs 0.018） | 覆蓋率已經很高，邊際效益遞減 |
-| 換模型族（State 之類的預訓練模型微調） | 不再假設守恆，從資料學跨 context 的映射 | 需要 GPU（配額申請中），兩人都沒 DL 經驗 |
-| 保持現模型，把時間投在 repo 與文件 | 參賽主要目的是求職；一個診斷到機制的否定結果集比 rank 530 更有說服力 | 排名不會再動 |
+| More real measured perturbation cell lines in the lookup table | the coverage ablation is the only variable where we measured a large effect (0.142 vs 0.018) | coverage is already high, with diminishing marginal returns |
+| Change model family (fine-tune a pretrained model like State) | stops assuming conservation and learns the cross-context mapping from data | needs a GPU (quota requested), and neither of us has DL experience |
+| Keep the current model and invest the time in the repo and documentation | the main reason for entering is job hunting, and a set of negative results diagnosed to their mechanism is more persuasive than rank 530 | the ranking will not move again |
 
-### 多組學（scRNA + scATAC）能不能幫忙？
+### Could multi-omics (scRNA + scATAC) help?
 
-先講結論：**在這個比賽的設定下幾乎肯定不行**，而且失敗的形狀會跟第 6 個實驗一模一樣。
-三個理由，第一個是決定性的：
+The conclusion first: **almost certainly not under this challenge's setup**, and the failure would
+have exactly the shape of experiment #6. Three reasons, the first of which is decisive:
 
-1. **測試階段拿不到目標細胞株的 ATAC。** 10/22 釋出的 D/E/F 只有 scRNA 對照細胞。
-   一個在預測時算不出來的特徵，不管它多有資訊量都用不上。唯一的繞法是「從 RNA 預測 ATAC」
-   —— 那就是把插補實驗再做一次，並且多一層誤差相乘。
-2. **ATAC 想提供的訊息，基線 RNA 已經提供了大半。** 染色質關閉的基因不表現。
-   而「目標細胞株的 baseline 表現」正是第 7 個實驗裡的 `Δbase` —— 已經試過，是負的。
-3. **瓶頸不在「哪些基因可以被調控」，在「調控後的下游效應向量」。** ATAC 對前者有話要說，
-   對後者沒有。而評分的六個指標裡四個在量後者。
+1. **The target cell line's ATAC is unavailable at test time.** The D/E/F released on 10/22 come
+   with scRNA control cells only. A feature that cannot be computed at prediction time is
+   unusable no matter how informative it is. The only way round is "predict ATAC from RNA" --
+   which is the imputation experiment again, with one more layer of multiplied error.
+2. **Most of what ATAC would provide, the baseline RNA already provides.** Genes with closed
+   chromatin are not expressed. And "the target cell line's baseline expression" is exactly the
+   `Delta base` of experiment #7 -- already tried, and negative.
+3. **The bottleneck is not "which genes can be regulated" but "the downstream effect vector after
+   regulation".** ATAC has something to say about the former and nothing about the latter. Four of
+   the six scoring metrics measure the latter.
 
-如果還是想試，唯一說得通的用法是用公開的 paired multiome 改善**來源端**的 delta 表
-（例如區分真正的直接調控跟二級效應）。但測到的瓶頸在轉移，不在來源表的品質，
-所以這是一個低期望值的投資。
+If we still wanted to try, the only defensible use is improving the **source side** of the delta
+table with public paired multiome (e.g. distinguishing genuinely direct regulation from secondary
+effects). But the measured bottleneck is in transfer, not in the source table's quality, so this
+is a low-expected-value investment.
 
-### CellOracle 這類 TF 擾動工具呢？
+### What about TF perturbation tools like CellOracle?
 
-同樣不行，而且理由比 ATAC 那條更硬 —— **TF 標的是整個 panel 裡轉移最差的子集**。
+Also no, and for a harder reason than the ATAC route -- **TF targets are the worst-transferring
+subset of the whole panel**.
 
-先數 300 個標的的組成（`scripts/05_tf_transfer.py`）：
+First, count the 300 targets' composition (`scripts/05_tf_transfer.py`):
 
-| 類別 | 數量 | 佔比 |
+| Category | Count | Share |
 |---|---|---|
-| 序列專一性 TF | 62 | 21% |
-| 染色質 / 轉錄輔因子 | 44 | 15% |
-| 兩者都不是 | 194 | **65%** |
+| Sequence-specific TF | 62 | 21% |
+| Chromatin / transcriptional co-factor | 44 | 15% |
+| Neither | 194 | **65%** |
 
-TF 不是多數。而且那 62 個裡有 **39 個（63%）是 ZNF / ZKSCAN / ZBTB 鋅指**
-（ZNF16、ZNF670、ZNF714…）—— KRAB-ZNF 家族，正好是 JASPAR / CIS-BP 裡 motif 最不完整、
-regulon 最沒被刻劃的一群。CellOracle 的 base GRN 靠 motif scanning 建，對這群幾乎是空的。
-剩下 24 個才是 E2F1、FOXO4、STAT6、TEAD4 這種有良好 motif 的。
+TFs are not the majority. And **39 of those 62 (63%) are ZNF / ZKSCAN / ZBTB zinc fingers**
+(ZNF16, ZNF670, ZNF714, ...) -- the KRAB-ZNF family, precisely the group with the least complete
+motifs in JASPAR / CIS-BP and the least characterised regulons. CellOracle's base GRN is built by
+motif scanning and is essentially empty for this group. Only the remaining 24 are the E2F1 /
+FOXO4 / STAT6 / TEAD4 sort with good motifs.
 
-**決定性的量測：TF 擾動的跨細胞株轉移顯著比非 TF 差。**
+**The decisive measurement: TF perturbations transfer across cell lines significantly worse than
+non-TFs.**
 
-K562 × RPE1 兩份 pseudo-bulk 共有 2,003 個擾動，逐一算兩邊 log2FC 向量的相關：
+The K562 x RPE1 pseudo-bulks share 2,003 perturbations; correlating the two log2FC vectors one by
+one:
 
-| 組別 | n | 中位 r | 平均 r | r > 0.2 的比例 |
+| Group | n | Median r | Mean r | Fraction with r > 0.2 |
 |---|---|---|---|---|
 | TF | 31 | **0.041** | 0.062 | **3.2%** |
-| 非 TF | 1,972 | **0.099** | 0.119 | **19.5%** |
+| non-TF | 1,972 | **0.099** | 0.119 | **19.5%** |
 
-Mann-Whitney U，p = 0.00046。中位數差 -0.058。
+Mann-Whitney U, p = 0.00046. Median difference -0.058.
 
-這個方向有道理：TF 的 regulon 依定義就是細胞型專一的 —— 它調控哪些基因取決於哪些增強子是開的。
-反而代謝、核糖體、蛋白質恆定這類的 knockdown 會引發比較通用的壓力反應，所以轉移得比較好。
+The direction makes sense: a TF's regulon is cell-type-specific by definition -- which genes it
+regulates depends on which enhancers are open. Knockdowns of metabolic, ribosomal or proteostasis
+genes instead trigger a more generic stress response, and so transfer better.
 
-三個推論：
+Three inferences:
 
-1. **TF 子集是最難的 21%，不是最容易的。**一個 TF 專用模型剛好是在 panel 裡最不可轉移的
-   那一塊上工作。n=31 偏小，但方向清楚且顯著。
-2. **那 62 個 TF，100% 都已經在 Replogle K562 全基因組篩裡有實測效應**（全部 300 個裡 272 個有，91%）。
-   CellOracle 要用 GRN **推論**的，正好是我們**已經量到**的。第 6 個實驗已經證過在這個任務裡
-   推論加不上量測。
-3. **CellOracle 的輸出型別也不對。**它預測的是細胞狀態在嵌入空間的位移方向，設計目的是
-   發育身分轉換；比賽要的是 18,533 個基因各自的 log2FC。而且它內部是 GRN 上的 ridge 傳播 ——
-   跟第 7 個實驗同一個數學形狀，那個失敗在目標函數錯配，不在實作。
+1. **The TF subset is the hardest 21%, not the easiest.** A TF-specific model works on exactly
+   the least transferable block of the panel. n=31 is on the small side, but the direction is
+   clear and significant.
+2. **All 62 of those TFs already have measured effects in the Replogle K562 genome-wide screen**
+   (272 of all 300 do, 91%). What CellOracle would **infer** with a GRN is exactly what we have
+   **already measured**. Experiment #6 already proved that inference adds nothing to measurement
+   in this task.
+3. **CellOracle's output type is wrong too.** It predicts the direction a cell state shifts in
+   embedding space, designed for developmental identity transitions; the challenge wants log2FC
+   for each of 18,533 genes. And internally it is ridge propagation over a GRN -- the same
+   mathematical shape as experiment #7, whose failure was objective mismatch, not implementation.
 
-同一個 base GRN 問題也在：CellOracle 要目標細胞類型的 scATAC，D/E/F 只給 scRNA。
+The same base-GRN problem applies as well: CellOracle needs the target cell type's scATAC, and
+D/E/F give only scRNA.
 
-### 追加量測：那要不要對 TF 用不同的參數？
+### Follow-up measurement: so should TFs get different parameters?
 
-既然 TF 轉移比較差，很自然的下一步是「對 TF 縮小它的 log2FC」。這個想法值得認真對待，
-因為它**逃掉了前面五個失敗的主要死因**：TF / 非 TF 是外部註釋，不是從 r≈0.10 的資料裡估出來的，
-所以不帶估計誤差、也不會洩漏。
+Since TFs transfer worse, the natural next step is "shrink TFs' log2FC". The idea deserves to be
+taken seriously, because it **escapes the main cause of death of the previous five failures**:
+TF / non-TF is an external annotation, not estimated from r~0.10 data, so it carries no estimation
+error and cannot leak.
 
-事前登記的判準（先寫下來再跑）：
+Pre-registered criteria (written down before running):
 
-- TF 的 `overall` 已經 ≈0 或為負 → 沒有 headroom，縮放只會更負，這條路關閉
-- TF 意外地不差 → 上面的推論有問題，值得重看
+- TFs' `overall` is already ~0 or negative → no headroom, scaling only makes it more negative,
+  this route is closed
+- TFs are unexpectedly decent → the reasoning above is flawed and worth revisiting
 
-**H1 跑不了這題** —— 它跟查表的交集只有 131 個擾動，其中只有 5 個 TF。改用 RPE1 / Jurkat / HepG2
-（三條線共用同一個擾動庫）。這裡 RPE1 是乾淨的：模型只用 K562 查表，RPE1 沒有參與任何訓練。
+**H1 cannot run this** -- its intersection with the lookup table is only 131 perturbations, of
+which just 5 are TFs. We used RPE1 / Jurkat / HepG2 instead (three lines sharing the same
+perturbation library). RPE1 is clean here: the model uses only the K562 lookup table and RPE1 took
+no part in any training.
 
-panel 的組成刻意對齊官方的 TF 佔比（20.7%）而不是做 50/50 平衡 —— `pds` 是 panel 內排名，
-組成會改變難度，要讓 TF 那些列面對的競爭結構跟真實比賽一樣。
+The panel's composition deliberately matches the official TF share (20.7%) rather than being
+balanced 50/50 -- `pds` is a within-panel ranking, so composition changes the difficulty, and the
+TF rows need to face the same competitive structure as in the real challenge.
 
-| Holdout | panel | TF `overall` | 非 TF `overall` | 差 | TF `pds` | 非 TF `pds` |
+| Holdout | Panel | TF `overall` | non-TF `overall` | Diff | TF `pds` | non-TF `pds` |
 |---|---|---|---|---|---|---|
-| RPE1 | 20 TF / 75 非 TF | 0.065 | 0.072 | −0.007 | 0.234 | 0.285 |
-| Jurkat | 21 TF / 79 非 TF | 0.162 | 0.236 | **−0.074** | 0.493 | 0.566 |
-| HepG2 | 17 TF / 64 非 TF | 0.086 | 0.131 | **−0.044** | 0.424 | 0.479 |
+| RPE1 | 20 TF / 75 non-TF | 0.065 | 0.072 | -0.007 | 0.234 | 0.285 |
+| Jurkat | 21 TF / 79 non-TF | 0.162 | 0.236 | **-0.074** | 0.493 | 0.566 |
+| HepG2 | 17 TF / 64 non-TF | 0.086 | 0.131 | **-0.044** | 0.424 | 0.479 |
 
-**三條線同向**，與轉移量測（TF r=0.041 vs 非 TF 0.099）一致。
+**All three lines agree in direction**, consistent with the transfer measurement (TF r=0.041 vs
+non-TF 0.099).
 
-**但事前登記的判準沒有成立。**TF 不是 ≈0 —— 三條線都明顯為正，`pds` 落在 0.23 到 0.49。
-模型在 TF 上確實抓到了真訊號，只是比非 TF 少。
+**But the pre-registered criterion was not met.** TFs are not ~0 -- all three lines are clearly
+positive, with `pds` between 0.23 and 0.49. The model does capture real signal on TFs, just less
+than on non-TFs.
 
-所以結論還是「不要加這個參數」，但理由換成更強的一個：
+So the conclusion is still "do not add this parameter", but for a stronger reason:
 
-1. **縮放會丟掉確實存在的正訊號。**TF 那些列不在 0 附近，把它們往 0 推是在刪掉有效預測。
-2. **`pds` 對幅度不敏感，縮放本來就救不了它。**而 `pds` 正是 TF 落後最多的地方之一。
+1. **Scaling would discard signal that is genuinely there.** The TF rows are not near 0, and
+   pushing them towards 0 deletes effective predictions.
+2. **`pds` is insensitive to magnitude, so scaling could never rescue it** -- and `pds` is one of
+   the places TFs lag most.
 
-一個會讓差距看起來比實際大的偏誤要記下來：評分器回報有少數標的的名字對不回基因
-（RPE1 5/95、Jurkat 9/100、HepG2 6/81），這些列會**灌高自己的分數**。未解析的名單幾乎全是
-核糖體與粒線體核糖體基因（ALDOA、FAU、MRPL*、MRPS*、RPS6）——**都在非 TF 那一組**。
-所以真實的 TF / 非 TF 差距比表上的數字小一些。方向不受影響（三條線一致），幅度要打折。
+One bias that makes the gap look larger than it is should be noted: the scorer reports that a few
+targets' names cannot be mapped back to genes (RPE1 5/95, Jurkat 9/100, HepG2 6/81), and those
+rows **inflate their own scores**. The unresolved list is almost entirely ribosomal and
+mitochondrial ribosomal genes (ALDOA, FAU, MRPL*, MRPS*, RPS6) -- **all in the non-TF group**. So
+the real TF / non-TF gap is somewhat smaller than the table's numbers. The direction is unaffected
+(all three lines agree); the magnitude should be discounted.
 
-### 新工具的過濾器
+### A filter for new tools
 
-2026-09-17 一天內問了五個「用 X 工具有沒有幫助」。每一個都在寫程式之前就能否決，靠的是兩個守門問題：
+On 2026-09-17 we asked five "would tool X help" questions in one day. Every one could be rejected
+before writing code, via two gatekeeping questions:
 
-1. **D/E/F 釋出時，它需要的輸入算得出來嗎？**（只給 scRNA 對照細胞）
-2. **它的輸出會走到六個指標的哪一個？那個指標在量什麼？**（四個在量 trans 效應的方向）
+1. **When D/E/F are released, can its required input be computed?** (only scRNA control cells are given)
+2. **Which of the six metrics does its output reach, and what does that metric measure?** (four
+   measure the direction of trans effects)
 
-| 工具 / 資料 | 它回答的問題 | 擋在哪 |
+| Tool / data | The question it answers | Where it is blocked |
 |---|---|---|
-| scATAC / multiome | 哪些區域是開的 | D/E/F 沒有 ATAC；基線 RNA 已含大半資訊（實驗 7 的 `Δbase`，負分） |
-| CellOracle | TF 擾動後細胞狀態往哪移 | 只覆蓋 TF（21%）；TF 是轉移**最差**的子集；62 個 TF 已有實測 |
-| seq2func（Enformer / Borzoi / AlphaGenome） | DNA 序列 → 自己的表現量（cis） | 作者原話：sequence-only 模型抓不到 trans 效應 —— 那是整個題目 |
-| trans-eQTL（eQTLGen 類） | 自然變異的反式效應 | 全血 bulk → 癌細胞株仍是跨 context；效應幅度差 1–2 個數量級；沒蓋到的 28 個標的無 TF |
-| GWAS Catalog | 變異 → 性狀 | 沒有表現量讀值，做不出方向向量 |
-| JAX QTL Viewer | 小鼠 DO/CC 組織 eQTL | 物種不同，其餘問題全部疊加 |
-| Nadig Jurkat / HepG2、Replogle RPE1 單細胞 | 同細胞株的真實 CRISPRi（context A 就是 Jurkat） | **與官方 300 個標的零重疊**（三份共用同一個 essential 庫）—— 是資料擋住，不是生物學 |
+| scATAC / multiome | which regions are open | D/E/F have no ATAC; the baseline RNA already holds most of the information (experiment 7's `Delta base`, negative) |
+| CellOracle | where a cell state moves after a TF perturbation | covers only TFs (21%); TFs are the **worst**-transferring subset; the 62 TFs already have measured effects |
+| seq2func (Enformer / Borzoi / AlphaGenome) | DNA sequence → its own expression (cis) | the authors' own words: sequence-only models cannot capture trans effects -- which is the entire task |
+| trans-eQTL (eQTLGen and similar) | trans effects of natural variation | whole-blood bulk → cancer cell line is still cross-context; effect magnitudes differ by 1-2 orders of magnitude; none of the 28 uncovered targets is a TF |
+| GWAS Catalog | variant → trait | no expression readout, so no direction vector can be produced |
+| JAX QTL Viewer | mouse DO/CC tissue eQTL | a different species, with every other problem stacked on top |
+| Nadig Jurkat / HepG2, Replogle RPE1 single-cell | real CRISPRi in the same cell line (context A *is* Jurkat) | **zero overlap with the official 300 targets** (all three share the same essential library) -- blocked by the data, not the biology |
 
-最後一列最值得記：那是這個想法最強的形式（同一條細胞株，不是相近譜系），而它被 Arc 的標的選擇擋死。
-三份公開單細胞資料與官方 300 零重疊不是巧合，是題目設計。
+The last row is the most worth remembering: that is the strongest form of the idea (the same cell
+line, not a nearby lineage), and it is killed dead by Arc's target selection. The zero overlap
+between three public single-cell datasets and the official 300 is not a coincidence, it is the
+task's design.
 
-下面三個是真的動手查過的，不只是推論。
+The three below were actually investigated, not merely reasoned about.
 
-#### trans-eQTL：一個我預測錯、被資料糾正的例子
+#### trans-eQTL: a case where I predicted wrong and the data corrected me
 
-先記下錯誤：我預測「28 個未覆蓋標的裡，一個都不會有 trans-band」。**錯了。**
-下載 eQTLGen 的顯著 trans-eQTL（59,787 筆，3,853 個 SNP → 6,297 個 trans 基因）後實測：
+The error first: I predicted that "none of the 28 uncovered targets will have a trans-band".
+**Wrong.** After downloading eQTLGen's significant trans-eQTLs (59,787 records, 3,853 SNPs →
+6,297 trans genes), measured:
 
-**28 個裡有 20 個 ±1Mb 內有顯著 trans-eQTL SNP。** 最大的幾個 band 不小 ——
-TDRD7 114 個基因、PSMB9 89、TMEM79 49、NICN1 45、HEATR6 34。訊號確實存在。
+**20 of the 28 have a significant trans-eQTL SNP within +/-1Mb.** The biggest bands are not small
+-- TDRD7 114 genes, PSMB9 89, TMEM79 49, NICN1 45, HEATR6 34. The signal really is there.
 
-真正擋住的是下一層：±1Mb 有 SNP ≠ 這個基因是 mediator。同窗口裡的蛋白編碼基因數：
+What actually blocks it is the next layer: a SNP within +/-1Mb does not mean this gene is the
+mediator. The number of protein-coding genes in the same window:
 
-| 標的 | SNP | trans band | ±1Mb 內基因數 | 歸因先驗 |
+| Target | SNP | trans band | Genes within +/-1Mb | Attribution prior |
 |---|---|---|---|---|
 | TDRD7 | rs10820606 | 114 | 16 | **6.2%** |
 | HEATR6 | rs7212590 | 34 | 24 | 4.2% |
@@ -486,85 +574,95 @@ TDRD7 114 個基因、PSMB9 89、TMEM79 49、NICN1 45、HEATR6 34。訊號確實
 | TMEM79 | rs6684514 | 49 | 56 | 1.8% |
 | PSMB9 | rs28383314 | 89 | 100 | **1.0%** |
 
-PSMB9 那個特別要小心：它在 chr6 MHC 區，全基因組最擁擠、最多效性的位置，
-89 個基因的 band 幾乎確定是 HLA 驅動的。
+PSMB9 needs particular care: it is in the chr6 MHC region, the most crowded and most pleiotropic
+location in the genome, and an 89-gene band there is almost certainly HLA-driven.
 
-把範圍放大到全部 300 個標的（`scripts/07_trans_eqtl_check.py`），歸因問題有一個
-自己跳出來的證明：
+Widening to all 300 targets (`scripts/07_trans_eqtl_check.py`), the attribution problem produces
+a proof of itself:
 
-| 標的 | SNP | trans band | ±1Mb 內基因 | 歸因先驗 |
+| Target | SNP | trans band | Genes within +/-1Mb | Attribution prior |
 |---|---|---|---|---|
 | TAF15 | rs10512472 | 288 | 48 | 2.1% |
 | TARBP2 | rs35979828 | 265 | 47 | 2.1% |
 | **DEAF1** | **rs505404** | 176 | 47 | 2.1% |
 | **AP2A2** | **rs505404** | 176 | 47 | 2.1% |
 
-**DEAF1 跟 AP2A2 是同一個 SNP。**我們自己的兩個標的落在同一個位點上，
-搶同一個 176 基因的 trans-band。資料裡沒有任何東西能說是哪一個 ——
-而它們是不同的基因，真實的下游效應不會一樣。把同一個向量發給兩者，
-至少有一個是錯的。（232/300 個標的 ±1Mb 內有顯著 trans-eQTL，所以這種碰撞不罕見。）
+**DEAF1 and AP2A2 are the same SNP.** Two of our own targets land on the same locus, competing
+for the same 176-gene trans-band. Nothing in the data can say which one it is -- and they are
+different genes, whose real downstream effects will not be the same. Sending both the same vector
+means at least one is wrong. (232/300 targets have a significant trans-eQTL within +/-1Mb, so
+collisions like this are not rare.)
 
-**LD 不是主要問題**（這點也跟我原本的猜測不同）：查 1000G EUR，rs10820606 的
-r²≥0.8 變異只有 7 個。模糊來自**基因密度**，不是單體型區塊大小。
+**LD is not the main problem** (also contrary to my original guess): checking 1000G EUR,
+rs10820606 has only 7 variants at r²>=0.8. The ambiguity comes from **gene density**, not
+haplotype block size.
 
-還有一個 README 裡的硬限制：eQTLGen 只測了 **10,317 個 trait-associated SNP**
-（GWAS Catalog + Immunobase + Astle），不是全基因組。所以覆蓋到我們哪些標的，
-取決於「那個位置剛好是某個疾病的 GWAS 命中」—— 跟「這個基因有沒有 trans regulon」無關。
+There is also a hard limitation in the README: eQTLGen tested only **10,317 trait-associated
+SNPs** (GWAS Catalog + Immunobase + Astle), not the whole genome. So which of our targets are
+covered depends on "that position happening to be a GWAS hit for some disease" -- unrelated to
+"whether this gene has a trans regulon".
 
-猜錯 mediator 的代價不是「沒訊號」，是**有自信的錯方向**：把鄰居的 114 個基因掛到
-TDRD7 頭上，`pds` 方向錯付雙倍代價，`fid` 直接計錯誤比例。**比預測「沒效應」更差。**
+The cost of guessing the wrong mediator is not "no signal", it is **a confidently wrong
+direction**: pinning a neighbour's 114 genes on TDRD7 makes `pds` pay double for a wrong
+direction, and `fid` counts the error rate directly. **Worse than predicting "no effect".**
 
-#### QTL Viewer + Skelly 2020：mediation 解決了一個缺口，其餘三個沒有
+#### QTL Viewer + Skelly 2020: mediation solves one gap of four
 
-JAX QTL Viewer 有 mediation 分析 —— 那正好是上面「歸因不到基因」的正解，所以值得認真查。
-11 個資料集裡 10 個是活體組織（心、腎、骨、胰島、肝、海馬、紋狀體…），
-只有 `Skelly_mESC_DO` 是培養細胞。
+The JAX QTL Viewer has mediation analysis -- exactly the right answer to the "cannot attribute to
+a gene" problem above, so it was worth checking properly. Of its 11 datasets, 10 are live tissue
+(heart, kidney, bone, islet, liver, hippocampus, striatum, ...) and only `Skelly_mESC_DO` is
+cultured cells.
 
-看原始論文（Skelly et al. 2020, Cell Stem Cell, PMC7484384）：
+Reading the original paper (Skelly et al. 2020, Cell Stem Cell, PMC7484384):
 
-| 項目 | 數字 |
+| Item | Number |
 |---|---|
-| DO mESC 細胞株 | 170 |
-| eQTL（LOD>7.6） | 6,589 個，涵蓋 5,853 個基因 |
-| **trans-eQTL hotspot** | **5 個**（加 caQTL 共 13） |
-| 經 mediation 指認的 mediator | **Lifr、Exosc8、Steap2、Duxf3** |
+| DO mESC cell lines | 170 |
+| eQTLs (LOD>7.6) | 6,589, covering 5,853 genes |
+| **trans-eQTL hotspots** | **5** (13 including caQTL) |
+| Mediators identified by mediation | **Lifr, Exosc8, Steap2, Duxf3** |
 
-**170 條細胞株、一篇 Cell Stem Cell、全基因組掃描 → 4 個「基因 → trans band」關係。**
-我們需要 300 個。而且這 4 個與官方 300 個標的的交集是**空集合**。
+**170 cell lines, one Cell Stem Cell paper, a genome-wide scan → 4 "gene → trans band"
+relationships.** We need 300. And the intersection of those 4 with the official 300 targets is
+**the empty set**.
 
-最漂亮的那個 mediator 是 `Lifr`（CRISPR allele swap、luciferase、ChIP、colony assay 全做了）——
-但 **LIF/STAT3 是小鼠 naive 多能性的核心通路，人類 primed hESC 不靠它**（人類靠 FGF/Activin）。
-論文自己只寫到「higher *LIFR* expression **may be** a feature of naive hESCs」，沒有人類驗證。
+The most beautiful of those mediators is `Lifr` (CRISPR allele swap, luciferase, ChIP and colony
+assay all done) -- but **LIF/STAT3 is the core pathway of mouse naive pluripotency, and human
+primed hESCs do not rely on it** (humans use FGF/Activin). The paper itself only goes as far as
+"higher *LIFR* expression **may be** a feature of naive hESCs", with no human validation.
 
-**這批資料裡證據最強的一條調控連結，它的機制在人類細胞裡不以同樣方式運作。**
-這不是資料品質問題 —— 是「基因保留 ≠ 調控接線保留」的具體案例。
-內部佐證：同物種同譜系的 K562→Jurkat 接線轉移也只有 0.089。
+**The best-evidenced regulatory link in this data does not operate the same way in human cells.**
+That is not a data quality problem -- it is a concrete case of "a conserved gene does not mean
+conserved regulatory wiring". Internal corroboration: K562→Jurkat wiring transfer, same species
+and same lineage, is also only 0.089.
 
-所以 mediation 只解決了四個缺口裡的一個：
+So mediation solved just one of the four gaps:
 
-| 缺口 | mediation 有解決嗎 |
+| Gap | Did mediation solve it |
 |---|---|
-| 1. 左邊是 SNP 不是基因 | ✅ 解決了 |
-| 2. 幅度幾% vs 80%、終生已代償 vs 急性 | ❌ 完全沒動 |
-| 3. 細胞不對 | ❌ **變更糟**（跨物種，10/11 是組織） |
-| 4. 覆蓋 | ❌ 換成 4 個 mediator，比插補實驗小兩個數量級 |
+| 1. The left-hand side is a SNP, not a gene | ✅ solved |
+| 2. A few % magnitude vs 80%, lifelong compensated vs acute | ❌ untouched |
+| 3. The wrong cells | ❌ **worse** (cross-species, 10 of 11 are tissue) |
+| 4. Coverage | ❌ reduced to 4 mediators, two orders of magnitude below the imputation experiment |
 
-#### seq2func：作者自己寫了否決句
+#### seq2func: the authors wrote the rejection themselves
 
-benchmark 四個模型（Enformer / Borzoi / NTv3 / AlphaGenome）在 K562 增強子 CRISPRi 上，
-最好的 AlphaGenome 是 Pearson r = 0.67（Fulco）/ 0.45（Gasperini）。作者的原話：
+Benchmarking four models (Enformer / Borzoi / NTv3 / AlphaGenome) on K562 enhancer CRISPRi, the
+best, AlphaGenome, reaches Pearson r = 0.67 (Fulco) / 0.45 (Gasperini). The authors' own words:
 
 > Part of any measured enhancer effect is downstream of these indirect (trans) effects,
 > which a sequence-only model...can't capture
 
-「sequence-only 模型抓不到的 trans 效應」就是整個比賽的題目。作者也明說
-「None of these numbers say anything about how the models would do on cell types
-under-represented in training」，而他們的訓練資料裡 K562 佔比極重。
+The "trans effects a sequence-only model cannot capture" *are* the entire challenge. The authors
+also state plainly that "None of these numbers say anything about how the models would do on cell
+types under-represented in training", and K562 is heavily over-represented in their training data.
 
-貫穿全部的一句話：**這些工具都從「基因自身的性質」（序列、motif、染色質、TF 身分）出發，
-而比賽的難點是「trans 效應如何隨細胞類型改變」。**真正算數的資料只有一種 ——
-人類細胞株裡、涵蓋這 300 個標的的 Perturb-seq。
+The sentence running through all of it: **every one of these tools starts from "properties of the
+gene itself" (sequence, motif, chromatin, TF identity), while the challenge's difficulty is "how
+trans effects change with cell type".** Only one kind of data actually counts -- Perturb-seq in
+human cell lines covering these 300 targets.
 
-**驗證方式是不要先寫程式。** 七個失敗裡至少兩個（guide 平均、插補）可以用一個十分鐘的
-母體統計或上限估算提前否決。任何新想法進來，先問兩句：這個特徵在 D/E/F 上算得出來嗎？
-它會走到哪個指標，那個指標現在是多少？
+**The way to validate is not to write code first.** At least two of the seven failures (guide
+averaging, imputation) could have been rejected in advance by a ten-minute population statistic
+or ceiling estimate. When any new idea arrives, ask two questions first: can this feature be
+computed on D/E/F? Which metric does it reach, and what is that metric now?

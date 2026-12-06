@@ -1,7 +1,7 @@
-"""評估 harness 與 mock challenge 的測試。
+"""Tests for the evaluation harness and the mock challenge.
 
-真正跑官方評分器的那個測試標成 `slow` —— 它會做 DE, 在 CI 上要幾十秒。
-其餘測試只驗結構與那兩個非顯而易見的行為。
+The test that really runs the official scorer is marked `slow` -- it does DE, taking tens of
+seconds in CI. The rest only check structure and those two non-obvious behaviours.
 """
 
 from __future__ import annotations
@@ -30,11 +30,13 @@ def mock(basal: ad.AnnData, gene_space: GeneSpace, targets: list[str]):
     )
 
 
-# ── 設定 ────────────────────────────────────────────────
+# -- Config ---------------------------------------------------
 
 
 def test_official_config_fixes_pert_col() -> None:
-    """preset 預設是 "target", 比賽用的是 "target_gene"。不覆寫會靜默算錯。"""
+    """The preset defaults to "target"; the challenge uses "target_gene". Not overriding it silently
+    miscomputes.
+    """
     cfg = official_config()
     assert cfg.pert_col == PERT_COL == "target_gene"
     assert cfg.control == CONTROL_LABEL
@@ -49,18 +51,18 @@ def test_six_metrics_mapped() -> None:
 
 
 def test_synthetic_truth_has_controls(mock) -> None:
-    """計分需要真實對照, 所以 ground truth 一定要帶。"""
+    """Scoring needs real controls, so the ground truth must always carry them."""
     assert CONTROL_LABEL in set(mock.truth.obs[PERT_COL].astype(str))
 
 
 def test_synthetic_effects_hit_the_target_gene(mock, gene_space: GeneSpace) -> None:
-    """人工效應必須真的打在 target 自己身上, 不然這道題沒有意義。"""
+    """The fabricated effect must really land on the target itself, or the task is meaningless."""
     for target, hit in mock.effects.items():
         assert gene_space.index_of(target) in set(hit.tolist())
 
 
 def test_request_excludes_truth_controls(mock) -> None:
-    """給模型的 basal 不該是造答案時用的那批細胞。"""
+    """The basal given to the model should not be the batch of cells used to build the answer."""
     assert mock.request.basal.n_obs < mock.truth.n_obs + mock.request.basal.n_obs
     assert mock.request.n_expected_cells == 4 * 120
 
@@ -69,7 +71,7 @@ def test_request_excludes_truth_controls(mock) -> None:
 
 
 def test_attach_controls_adds_missing_controls(mock) -> None:
-    """本機計分必須補對照列, 儘管提交檔嚴禁帶。"""
+    """Local scoring must attach control rows, even though submissions strictly forbid them."""
     pred = ControlSampleModel(seed=0).predict(mock.request)
     assert CONTROL_LABEL not in set(pred.obs[PERT_COL].astype(str))
 
@@ -88,11 +90,11 @@ def test_attach_controls_is_idempotent(mock) -> None:
 def test_attach_controls_needs_controls_in_real(mock) -> None:
     pred = ControlSampleModel(seed=0).predict(mock.request)
     no_ctrl = mock.truth[mock.truth.obs[PERT_COL].astype(str) != CONTROL_LABEL].copy()
-    with pytest.raises(ValueError, match="無法計分"):
+    with pytest.raises(ValueError, match="cannot be scored"):
         attach_controls(pred, no_ctrl)
 
 
-# ── 結果物件 ────────────────────────────────────────────
+# -- Result object --------------------------------------------
 
 
 def test_eval_result_short_names() -> None:
@@ -118,12 +120,12 @@ def test_sparsity_report(mock) -> None:
     assert rep["max_library_size"] >= rep["median_library_size"]
 
 
-# ── 真的跑官方評分器 ────────────────────────────────────
+# -- Really running the official scorer -----------------------
 
 
 @pytest.mark.slow
 def test_evaluate_end_to_end(mock) -> None:
-    """整條管線: 預測 → attach_controls → cell-eval2 → 六個指標。"""
+    """The whole pipeline: prediction -> attach_controls -> cell-eval2 -> the six metrics."""
     from vcc.eval.harness import evaluate
 
     pred = ControlSampleModel(seed=0).predict(mock.request)
@@ -138,11 +140,13 @@ def test_evaluate_end_to_end(mock) -> None:
 
 
 def test_de_backend_is_pinned_not_auto() -> None:
-    """DE 引擎必須明確鎖定 —— 'auto' 會依機器有沒有 CUDA 換引擎。
+    """The DE engine must be pinned explicitly -- 'auto' switches engine on whether the machine has
+    CUDA.
 
-    官方明說「DE numbers differ between engines」, 所以 auto 會讓同一個模型
-    在 CPU 機器與 GPU 機器上拿到不同分數, 我們所有既有基線就全部不可比。
-    2026-09-19 在 GPU 機器上跑 STATE benchmark 時被 cell-eval2 擋下來才發現。
+    The organisers state outright that "DE numbers differ between engines", so auto would make the
+    same model score differently on a CPU and a GPU machine, leaving every existing baseline
+    incomparable. Found on 2026-09-19 when cell-eval2 blocked a STATE benchmark run on a GPU
+    machine.
     """
     cfg = official_config()
     assert cfg.de.backend == "pdex"

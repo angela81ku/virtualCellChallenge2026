@@ -1,16 +1,19 @@
 # %% [markdown]
-# # 對照資料探索：context A / B / C
+# # Control data exploration: contexts A / B / C
 #
-# 官方 validation 對照資料（2026-08-20 釋出）。每個 context 18,400 顆
-# non-targeting 細胞 × 18,533 個基因，raw counts。
+# The official validation control data (released 2026-08-20). Each context is 18,400
+# non-targeting cells x 18,533 genes, raw counts.
 #
-# **這是 `# %%` 格式的 .py，不是 .ipynb** —— 在 VS Code 裡每個 `# %%` 就是一個 cell，
-# 可以逐格執行、圖表顯示在旁邊，但檔案是純 Python，git diff 乾淨、不會 conflict。
+# **This is a `# %%`-format .py, not an .ipynb** -- in VS Code each `# %%` is a cell, so you can
+# run cell by cell with figures alongside, while the file stays plain Python: clean git diffs, no
+# conflicts.
 #
-# 規則（見 `CLAUDE.md`）：這裡只做探索。任何會被重複使用的邏輯都要搬進 `src/vcc/`。
+# Rule (see `CLAUDE.md`): exploration only here. Any logic that gets reused must move into
+# `src/vcc/`.
 #
-# ⚠️ **8 GB RAM 注意**：三個 context 同時載入約 6 GB。以下刻意設計成
-# 「逐一載入 → 抽出摘要 → 立刻釋放」，任何時刻記憶體只有一個 context。
+# ⚠️ **8 GB RAM warning**: loading all three contexts at once takes about 6 GB. What follows is
+# deliberately "load one -> extract a summary -> release immediately", so only one context is ever
+# in memory.
 
 # %%
 import gc
@@ -27,7 +30,7 @@ from vcc.plotting import setup_matplotlib
 
 sc.settings.verbosity = 0
 sns.set_theme(style="ticks")
-print("中文字型:", setup_matplotlib() or "找不到, 圖表中文會是方塊")
+print("CJK font:", setup_matplotlib() or "none found; CJK text in figures will be tofu boxes")
 
 DATA = Path("data/controls")
 FIGDIR = Path("reports/figures")
@@ -40,17 +43,17 @@ PALETTE = dict(zip(VAL_CONTEXTS, sns.color_palette("Set2", 3), strict=True))
 
 
 def kde(values, ax, ctx):
-    """三個 context 疊在同一張圖, 顏色固定。"""
+    """All three contexts on one axes, with fixed colours."""
     sns.kdeplot(values, ax=ax, label=ctx, color=PALETTE[ctx], fill=True, alpha=0.15)
 
 
-print(f"{len(gene_space)} 基因 / {len(targets)} 個 target / 每個擾動要交 {CELLS_PER_PERT} 顆細胞")
+print(f"{len(gene_space)} genes / {len(targets)} targets / {CELLS_PER_PERT} cells/perturbation")
 
 # %% [markdown]
-# ## 逐一載入，只留下摘要
+# ## Load one at a time, keep only the summary
 #
-# 每個 context 抽出：每顆細胞的 UMI 與偵測基因數、每根 guide 的中位 UMI、
-# 全基因的 pseudobulk CPM。這些加起來不到 1 MB，`adata` 隨即釋放。
+# Per context we extract: UMI and detected-gene count per cell, median UMI per guide, and the
+# whole-gene pseudobulk CPM. Together under 1 MB, and `adata` is released straight after.
 
 # %%
 qc: dict[str, pd.DataFrame] = {}
@@ -59,7 +62,7 @@ cpm: dict[str, np.ndarray] = {}
 
 for ctx in VAL_CONTEXTS:
     adata = sc.read_h5ad(DATA / f"context_{ctx}.h5ad")
-    assert list(adata.var_names) == list(gene_space.genes), f"{ctx}: 基因順序不符"
+    assert list(adata.var_names) == list(gene_space.genes), f"{ctx}: gene order mismatch"
 
     qc[ctx] = pd.DataFrame(
         {
@@ -76,25 +79,25 @@ for ctx in VAL_CONTEXTS:
     nnz = adata.X.nnz
     print(
         f"{ctx}: {adata.n_obs:,} cells × {adata.n_vars:,} genes | "
-        f"稀疏度 {1 - nnz / (adata.n_obs * adata.n_vars):.3f} | "
-        f"UMI 中位數 {qc[ctx]['total_counts'].median():,.0f} | "
-        f"{qc[ctx]['ntc_id'].nunique()} 根 guide"
+        f"sparsity {1 - nnz / (adata.n_obs * adata.n_vars):.3f} | "
+        f"median UMI {qc[ctx]['total_counts'].median():,.0f} | "
+        f"{qc[ctx]['ntc_id'].nunique()} guides"
     )
     del adata
     gc.collect()
 
 # %% [markdown]
-# ## QC：三個 context 的細胞品質很接近
+# ## QC: cell quality is very similar across the three contexts
 #
-# 官方顯然做過抽樣平衡 —— UMI 中位數都在 20,000 附近。
+# The organisers evidently balanced the sampling -- median UMI sits around 20,000 for all of them.
 
 # %%
 fig, axes = plt.subplots(1, 2, figsize=(11, 3.6))
 for ctx in VAL_CONTEXTS:
     kde(qc[ctx]["total_counts"], axes[0], ctx)
     kde(qc[ctx]["n_genes"], axes[1], ctx)
-axes[0].set(xlabel="UMI / cell", ylabel="密度", title="定序深度")
-axes[1].set(xlabel="偵測到的基因數 / cell", ylabel="", title="基因覆蓋")
+axes[0].set(xlabel="UMI / cell", ylabel="density", title="sequencing depth")
+axes[1].set(xlabel="genes detected / cell", ylabel="", title="gene coverage")
 for ax in axes:
     ax.legend(title="context")
 sns.despine()
@@ -104,8 +107,8 @@ plt.savefig(FIGDIR / "qc_distributions.png", dpi=140)
 print(
     pd.DataFrame(
         {
-            "UMI 中位數": {c: qc[c]["total_counts"].median() for c in VAL_CONTEXTS},
-            "基因數中位數": {c: qc[c]["n_genes"].median() for c in VAL_CONTEXTS},
+            "median UMI": {c: qc[c]["total_counts"].median() for c in VAL_CONTEXTS},
+            "median genes": {c: qc[c]["n_genes"].median() for c in VAL_CONTEXTS},
             "UMI p5": {c: qc[c]["total_counts"].quantile(0.05) for c in VAL_CONTEXTS},
             "UMI p95": {c: qc[c]["total_counts"].quantile(0.95) for c in VAL_CONTEXTS},
         }
@@ -115,10 +118,10 @@ print(
 )
 
 # %% [markdown]
-# ## 46 根 non-targeting guide 之間有批次結構嗎？
+# ## Is there batch structure among the 46 non-targeting guides?
 #
-# 如果 guide 之間差很多，之後從對照抽 400 顆細胞就要考慮**分層抽樣**，
-# 不能單純隨機抽。
+# If the guides differ a lot, then drawing 400 cells from the controls later needs **stratified**
+# sampling rather than plain random sampling.
 
 # %%
 fig, axes = plt.subplots(1, 3, figsize=(13, 3.2), sharey=True)
@@ -126,7 +129,9 @@ for ax, ctx in zip(axes, VAL_CONTEXTS, strict=True):
     v = guide[ctx].sort_values().to_numpy()
     ax.bar(range(len(v)), v, color=PALETTE[ctx])
     spread = v.max() / v.min()
-    ax.set(xlabel="NTC guide（依中位 UMI 排序）", title=f"{ctx}　最高/最低 = {spread:.2f}×")
+    ax.set(
+        xlabel="NTC guide (ordered by median UMI)", title=f"{ctx}  highest/lowest = {spread:.2f}x"
+    )
 axes[0].set_ylabel("median UMI")
 sns.despine()
 plt.tight_layout()
@@ -135,12 +140,14 @@ plt.savefig(FIGDIR / "guide_batch.png", dpi=140)
 for ctx in VAL_CONTEXTS:
     v = guide[ctx]
     cv = v.std() / v.mean()
-    print(f"{ctx}: guide 中位 UMI {v.min():,.0f}–{v.max():,.0f}（變異係數 {cv:.3f}）")
+    print(
+        f"{ctx}: guide median UMI {v.min():,.0f}-{v.max():,.0f} (coefficient of variation {cv:.3f})"
+    )
 
 # %% [markdown]
-# ## 三個 context 差多遠？
+# ## How far apart are the three contexts?
 #
-# 這決定了「跨 context 遷移」到底是不是實質問題。
+# This decides whether "cross-context transfer" is a real problem at all.
 
 # %%
 log_cpm = {c: np.log1p(cpm[c]) for c in VAL_CONTEXTS}
@@ -162,39 +169,40 @@ sns.heatmap(
     ax=axes[0],
     cbar_kws={"label": "Pearson r"},
 )
-axes[0].set_title("pseudobulk log1p(CPM) 相關性")
+axes[0].set_title("pseudobulk log1p(CPM) correlation")
 
 axes[1].scatter(log_cpm["B"], log_cpm["C"], s=1, alpha=0.08, color="tab:purple", rasterized=True)
 axes[1].plot([0, 11], [0, 11], "k--", lw=0.8)
 axes[1].set(
     xlabel="context B  log1p(CPM)",
     ylabel="context C  log1p(CPM)",
-    title=f"最相似的一對 B vs C（r = {corr.loc['B', 'C']:.3f}）",
+    title=f"the most similar pair, B vs C (r = {corr.loc['B', 'C']:.3f})",
 )
 sns.despine(ax=axes[1])
 plt.tight_layout()
 plt.savefig(FIGDIR / "context_similarity.png", dpi=140)
 
 # %% [markdown]
-# ## 這三條是什麼細胞？
+# ## What kind of cells are these three?
 #
-# Cell line 名稱官方不公開（只給 A/B/C 代號），但表現譜會說話。
+# The organisers do not publish the cell-line names (only the A/B/C codes), but the expression
+# profiles talk.
 
 # %%
 MARKERS = {
-    "T 細胞": ["CD3D", "CD3E", "LCK", "ZAP70", "TRBC1", "DNTT"],
-    "上皮 / 間質": ["KRT7", "KRT8", "KRT17", "VIM", "FOLR1", "CDKN2A"],
-    "鱗狀 / 基底": ["KRT5", "KRT13", "KRT15", "TP63", "COL17A1", "IRF6"],
-    "紅血球系": ["HBG1", "HBG2", "GATA1", "GYPA"],
-    "肝細胞": ["ALB", "APOA1", "TTR", "HNF4A"],
-    "Y 染色體": ["RPS4Y1", "DDX3Y", "UTY", "EIF1AY", "KDM5D"],
+    "T cell": ["CD3D", "CD3E", "LCK", "ZAP70", "TRBC1", "DNTT"],
+    "epithelial / mesenchymal": ["KRT7", "KRT8", "KRT17", "VIM", "FOLR1", "CDKN2A"],
+    "squamous / basal": ["KRT5", "KRT13", "KRT15", "TP63", "COL17A1", "IRF6"],
+    "erythroid": ["HBG1", "HBG2", "GATA1", "GYPA"],
+    "hepatocyte": ["ALB", "APOA1", "TTR", "HNF4A"],
+    "Y chromosome": ["RPS4Y1", "DDX3Y", "UTY", "EIF1AY", "KDM5D"],
 }
 rows, labels = [], []
 for group, genes in MARKERS.items():
     for g in genes:
         if g in gidx:
             rows.append([np.log10(cpm[c][gidx[g]] + 1) for c in VAL_CONTEXTS])
-            labels.append(f"{g}　（{group}）")
+            labels.append(f"{g}  ({group})")
 
 fig, ax = plt.subplots(figsize=(6.5, 0.32 * len(labels) + 1))
 sns.heatmap(
@@ -204,18 +212,19 @@ sns.heatmap(
     ax=ax,
     cbar_kws={"label": "log10(CPM + 1)"},
 )
-ax.set_title("marker 基因表現")
+ax.set_title("marker gene expression")
 plt.tight_layout()
 plt.savefig(FIGDIR / "markers.png", dpi=140)
 
 for group, genes in MARKERS.items():
     vals = {c: max(cpm[c][gidx[g]] for g in genes if g in gidx) for c in VAL_CONTEXTS}
-    print(f"{group:12s} 最高 CPM  " + "  ".join(f"{c} {vals[c]:7.0f}" for c in VAL_CONTEXTS))
+    print(f"{group:24s} highest CPM  " + "  ".join(f"{c} {vals[c]:7.0f}" for c in VAL_CONTEXTS))
 
 # %% [markdown]
-# ## 300 個 target 的本底表現
+# ## Basal expression of the 300 targets
 #
-# 本底表現低的基因，knockdown 之後訊號也弱 —— 那些是最難預測的題。
+# A gene with low basal expression gives a weak signal after knockdown -- those are the hardest to
+# predict.
 
 # %%
 tidx = np.array([gidx[t] for t in targets])
@@ -224,30 +233,34 @@ tcpm = pd.DataFrame({c: cpm[c][tidx] for c in VAL_CONTEXTS}, index=targets)
 fig, axes = plt.subplots(1, 2, figsize=(11, 3.6))
 for ctx in VAL_CONTEXTS:
     kde(np.log10(tcpm[ctx] + 0.1), axes[0], ctx)
-axes[0].set(xlabel="log10(CPM + 0.1)", ylabel="密度", title="300 個 target 的本底表現")
+axes[0].set(
+    xlabel="log10(CPM + 0.1)", ylabel="density", title="basal expression of the 300 targets"
+)
 axes[0].legend(title="context")
 
 hardest = tcpm.min(axis=1).nsmallest(12)[::-1]
 axes[1].barh(range(len(hardest)), hardest.to_numpy(), color="tab:red", alpha=0.7)
 axes[1].set_yticks(range(len(hardest)), hardest.index, fontsize=8)
-axes[1].set(xlabel="三個 context 中的最低 CPM", title="最難預測的 12 個 target")
+axes[1].set(
+    xlabel="lowest CPM across the three contexts", title="the 12 hardest targets to predict"
+)
 sns.despine()
 plt.tight_layout()
 plt.savefig(FIGDIR / "target_expression.png", dpi=140)
 
 print(tcpm.describe().loc[["50%", "min", "max"]].round(1))
-print(f"\n任一 context < 1 CPM 的 target: {(tcpm < 1).any(axis=1).sum()} 個")
-print(f"三個 context 皆 < 1 CPM 的 target: {(tcpm < 1).all(axis=1).sum()} 個 ← 沒有免費的題")
+print(f"\ntargets below 1 CPM in any context: {(tcpm < 1).any(axis=1).sum()}")
+print(f"targets below 1 CPM in all three contexts: {(tcpm < 1).all(axis=1).sum()} <- no free ones")
 
 # %% [markdown]
-# ## 結論
+# ## Conclusions
 #
-# 1. **三個 context 的細胞品質幾乎一致**（UMI 中位數都在 20,000 附近）——
-#    分數差異不會來自定序深度。
-# 2. **但生物學上差很遠**（pseudobulk 相關性僅 0.75–0.84）。
-#    跨 context 遷移是這個比賽的真問題，不是形式上的。
-# 3. **A = T 細胞株（男性）、B = 上皮（女性）、C = 鱗狀上皮（男性）**。
-#    公開 Perturb-seq 以 K562 / RPE1 為主，B 和 C 這種上皮系稀缺 ——
-#    這會直接影響訓練資料的選擇。
-# 4. **沒有「本來就不表現」的免費題**：300 個 target 在三個 context 都
-#    低於 1 CPM 的數量是 0。
+# 1. **Cell quality is nearly identical across the three contexts** (median UMI around 20,000 for
+#    all) -- score differences will not come from sequencing depth.
+# 2. **But biologically they are far apart** (pseudobulk correlation only 0.75-0.84).
+#    Cross-context transfer is this challenge's real problem, not a formality.
+# 3. **A = a T-cell line (male), B = epithelial (female), C = squamous epithelium (male)**.
+#    Public Perturb-seq is dominated by K562 / RPE1, and epithelial lines like B and C are scarce --
+#    which directly affects the choice of training data.
+# 4. **There are no free "already unexpressed" questions**: the number of the 300 targets below
+#    1 CPM in all three contexts is 0.

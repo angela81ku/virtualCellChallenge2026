@@ -1,91 +1,99 @@
-# 擾動效應跨細胞株還剩多少
+# How much of a perturbation effect survives across cell lines
 
-> 2026-09-16。這是整個 delta 查表策略的前提。
-> 重跑：`uv run python scripts/03_measure_transfer.py`
+> 2026-09-16. This is the premise of the whole delta lookup strategy.
+> To re-run: `uv run python scripts/03_measure_transfer.py`
 
-## 方法
+## Method
 
-Replogle 在 **K562** 與 **RPE1** 上打了同一批基因。對每個共同的擾動，
-比較它在兩條細胞株裡的 log2FC 向量（相對於各自的 non-targeting 對照）。
+Replogle knocked down the same batch of genes in **K562** and in **RPE1**. For every shared
+perturbation, compare its log2FC vector between the two cell lines (each relative to its own
+non-targeting controls).
 
-**一定要有錯配對照。** 單看「配對相關性 = 0.10」無法判斷那是微弱訊號還是噪音，
-所以同時算 K562 的基因 A vs RPE1 的基因 B（隨機配對）。兩者的差距才是真訊號。
+**The mismatched control is mandatory.** "Paired correlation = 0.10" on its own cannot tell
+weak signal from noise, so we also compute gene A in K562 vs gene B in RPE1 (random pairing).
+The gap between the two is the real signal.
 
-規模：1,714 個共同擾動 × 7,093 個共同量測基因。
+Scale: 1,714 shared perturbations x 7,093 shared measured genes.
 
-## 結果
+## Results
 
-| | 中位數 | 平均 | IQR |
+| | Median | Mean | IQR |
 |---|---|---|---|
-| **配對**（同一個基因） | **+0.1032** | +0.1277 | [+0.051, +0.187] |
-| **錯配**（隨機）← 對照 | +0.0199 | +0.0329 | [−0.008, +0.063] |
-| **差距** | **+0.0832** | | |
+| **Matched** (same gene) | **+0.1032** | +0.1277 | [+0.051, +0.187] |
+| **Mismatched** (random) <- control | +0.0199 | +0.0329 | [-0.008, +0.063] |
+| **Gap** | **+0.0832** | | |
 
-**35.5%** 的擾動超過錯配對照的 95 百分位。
+**35.5%** of perturbations exceed the 95th percentile of the mismatched control.
 
-### 判讀
+### Reading
 
-**訊號微弱但確實存在**，而且約三分之一的擾動轉移得有意義。
-單一來源不夠，需要合併多個螢幕 —— 與外部分析的結論一致。
+**The signal is weak but real**, and about a third of perturbations transfer meaningfully.
+One source is not enough; several screens need merging -- consistent with the outside
+analysis' conclusion.
 
-## 轉移最好的是核心機器
+## What transfers best is the core machinery
 
 ```
 SMG5    +0.665     nonsense-mediated decay
-GEMIN5  +0.548     snRNP 組裝
+GEMIN5  +0.548     snRNP assembly
 UPF2    +0.544     nonsense-mediated decay
-HSPA9   +0.483     粒線體 chaperone
-INTS3   +0.483     Integrator 複合體
+HSPA9   +0.483     mitochondrial chaperone
+INTS3   +0.483     Integrator complex
 CASC3   +0.475     exon junction complex
 DBR1    +0.470     lariat debranching
-DHX15   +0.467     剪接
-INTS8   +0.456     Integrator 複合體
-MED19   +0.455     Mediator 複合體
+DHX15   +0.467     splicing
+INTS8   +0.456     Integrator complex
+MED19   +0.455     Mediator complex
 ```
 
-**全部都是核心的 RNA 處理、剪接、轉錄機器。** 這很合理 ——
-打掉核心機器會產生一套刻板的反應（壓力、轉譯停擺），那在細胞類型之間是守恆的。
-細胞類型專一的調控因子就不會轉移。
+**Every one is core RNA processing, splicing or transcription machinery.** That makes sense --
+knocking out core machinery produces a stereotyped response (stress, translational arrest) that
+is conserved across cell types. Cell-type-specific regulators do not transfer.
 
-→ **可能的策略**：轉移品質可以從基因功能預測。對核心機器的 knockdown 放心查表，
-對細胞類型專一的基因保守處理（預測不變，避免符號錯誤的雙倍懲罰）。
+→ **A possible strategy**: transfer quality is predictable from gene function. Trust the lookup
+table for knockdowns of core machinery, and be conservative for cell-type-specific genes
+(predict no change, avoiding the double penalty for a sign error).
 
-## 一個被推翻的假設
+## A hypothesis that was refuted
 
-外部分析說「不同細胞類型的一致性是 0.016–0.037」，**那幾乎正好等於我們的
-錯配對照**（0.020–0.033），而我們的配對值是 0.103，高 5 倍。
+Outside analysis says "consistency across cell types is 0.016-0.037", which is **almost exactly
+our mismatched control** (0.020-0.033), while our matched value is 0.103 -- five times higher.
 
-我原本假設差異來自品管 —— 我們過濾掉了沒打成功的 knockdown。**測了之後是錯的**：
+I had assumed the difference came from QC -- that we filter out knockdowns that did not take.
+**Measurement proved that wrong**:
 
-| `max_fold_expr` | 1.0（不過濾） | 0.8 | 0.5 | 0.3 | 0.15 |
+| `max_fold_expr` | 1.0 (no filter) | 0.8 | 0.5 | 0.3 | 0.15 |
 |---|---|---|---|---|---|
-| 擾動數 | 2,003 | 1,948 | 1,714 | 1,316 | 666 |
-| 配對 − 錯配 | +0.0805 | +0.0798 | +0.0832 | +0.0844 | +0.0846 |
+| Perturbations | 2,003 | 1,948 | 1,714 | 1,316 | 666 |
+| Matched - mismatched | +0.0805 | +0.0798 | +0.0832 | +0.0844 | +0.0846 |
 
-差距穩定在 0.08。差異的原因不明，可能對方量的是不同的統計量。
+The gap holds steady at 0.08. The reason for the discrepancy is unknown; they may be measuring
+a different statistic.
 
-**但這個測試給出了更有用的答案**：
+**But the test gave a more useful answer**:
 
-> **不要為了 knockdown 效率做嚴格過濾。** 從 2,003 個砍到 666 個，
-> 訊號完全沒變好，只損失三分之二的覆蓋率。
+> **Do not filter hard on knockdown efficiency.** Going from 2,003 down to 666 perturbations
+> did not improve the signal at all, and cost two thirds of the coverage.
 
-## 對模型的意涵
+## Implications for the model
 
-1. 查表可行，但**單靠 K562 的訊號很弱** —— 預期落在外部分析說的 rank 167 附近
-2. **不要嚴格過濾 knockdown 效率**，覆蓋率比純度重要
-3. 核心機器的擾動可信度高；細胞類型專一的基因要保守
-4. 下一個該量的：**加入第二、第三個資料集，差距會不會從 0.08 往上走**
+1. The lookup table is viable, but **the signal from K562 alone is weak** -- expect to land
+   somewhere near the rank 167 the outside analysis mentions
+2. **Do not filter hard on knockdown efficiency**; coverage matters more than purity
+3. Core-machinery perturbations are trustworthy; cell-type-specific genes need caution
+4. The next thing to measure: **adding a second and third dataset, does the gap move above 0.08**
 
 
 ---
 
-# 四條細胞株的兩兩轉移矩陣（2026-09-17）
+# Pairwise transfer matrix across four cell lines (2026-09-17)
 
-scPerturb 上找到 **Nadig & O'Connor 2024** 的 Jurkat 與 HepG2 Perturb-seq。
-與我們 300 個 target 重疊 **0%**（用的是跟 Replogle essential 同一套面板），
-**但它讓四條細胞株共享同一批 ~2,000 個擾動** —— 這正是量「跨細胞類型守恆」需要的結構。
+scPerturb has **Nadig & O'Connor 2024**'s Jurkat and HepG2 Perturb-seq. Overlap with our 300
+targets is **0%** (it uses the same panel as Replogle essential), **but it makes four cell lines
+share the same batch of ~2,000 perturbations** -- exactly the structure needed to measure
+"conservation across cell types".
 
-| 配對 | 配對中位 | 錯配中位 | **差距** | 共同擾動 |
+| Pair | Matched median | Mismatched median | **Gap** | Shared perturbations |
 |---|---|---|---|---|
 | K562 – RPE1 | +0.098 | +0.019 | **+0.080** | 2,003 |
 | **K562 – JURKAT** | +0.099 | +0.010 | **+0.089** | 2,122 |
@@ -94,21 +102,25 @@ scPerturb 上找到 **Nadig & O'Connor 2024** 的 Jurkat 與 HepG2 Perturb-seq�
 | RPE1 – HEPG2 | +0.120 | +0.029 | **+0.091** | 1,796 |
 | JURKAT – HEPG2 | +0.064 | +0.007 | **+0.056** | 1,901 |
 
-## 三個結論
+## Three conclusions
 
-**① 我們的 RPE1 mock 是公平的代理。** K562→Jurkat（context A 的真實細胞株）
-是 +0.089，跟 K562→RPE1 的 +0.080 幾乎一樣。mock 上的結論可以放心推到 A。
+**① Our RPE1 mock is a fair proxy.** K562→Jurkat (context A's actual cell line) is +0.089,
+nearly identical to K562→RPE1's +0.080. Conclusions from the mock can safely be carried to A.
 
-**② 「找更接近的細胞類型」在這個層級沒有紅利。** 六對全部落在 0.056–0.091，
-沒有哪一對明顯比較近。能轉移的是一小塊所有細胞都共享的核心反應，跟譜系遠近關係不大。
-這推翻了「用 Jurkat 資料能拿到十倍訊號」的期待 —— 至少在 essential 面板上不成立。
+**② "Find a closer cell type" pays no dividend at this level.** All six pairs land in
+0.056-0.091, with no pair clearly closer than another. What transfers is a small block of core
+responses shared by all cells, largely independent of lineage distance. This refutes the
+expectation that "Jurkat data would give ten times the signal" -- at least on the essential
+panel.
 
-**③ 四條線讓「按信心縮放」有機會做對。** 兩條線學到的是 K562–RPE1 的私交
-（H1 上失敗）；四條線、六對關係取共識，學到的才可能是真的守恆。
-可在 H1（第五條、完全獨立）上驗證。
+**③ Four lines give "scaling by confidence" a chance to work.** Two lines only learn the
+private relationship between K562 and RPE1 (which failed on H1); a consensus over four lines
+and six pairwise relationships has a chance of learning what is genuinely conserved. It can be
+validated on H1 (a fifth, entirely independent line).
 
-## 方法
+## Method
 
-Jurkat / HepG2 是單細胞，用稀疏指示矩陣做 group-by sum 成 pseudo-bulk
-（263k × 8,882 不 densify），CPM 後對 control 取 log2FC；K562 / RPE1 用 Figshare 的 pseudo-bulk。
-每對只算兩邊都量到的基因。錯配對照用隨機重排。
+Jurkat / HepG2 are single-cell, aggregated to pseudo-bulk with a sparse indicator matrix for the
+group-by sum (263k x 8,882 without densifying), then CPM and log2FC against the controls;
+K562 / RPE1 use the pseudo-bulk from Figshare. Each pair uses only genes measured on both sides.
+The mismatched control uses a random permutation.

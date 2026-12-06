@@ -1,106 +1,113 @@
-# VCC 2026 — 第一週計畫 (Week 1 Plan)
+# VCC 2026 — Week 1 Plan
 
-**目標日期**：9/13 → 9/20
-**本週唯一的成功標準**：排行榜上出現我們的隊名（分數難看沒關係），且本地能跑出六指標分數。
-
----
-
-## 0. 本週的思路
-
-七週、兩人、都沒有 DL 經驗。所以第一週**不碰模型**，只做三件事：
-
-1. **提交一次** — 把格式、檔案大小、上傳流程的坑全部在第一週踩完，不要留到 10/22 測試集釋出那天。
-2. **建立本地評估迴圈** — 這是整個專案的勝負點（見 §3）。
-3. **釘死介面契約** — 之後兩人才能各做各的不互相卡。
-
-> **重要觀念**：Arc 不會給我們 validation 的 ground truth，所以**不能**靠排行榜迭代（次數有限、回饋太慢）。我們必須用公開資料自己造一個「模擬比賽」：拿 Replogle 的 K562 當訓練、RPE1 當「沒見過的細胞系」來測。這件事做成了，後面六週才有意義。
+**Target dates**: 9/13 → 9/20
+**The only success criterion this week**: our team name appears on the leaderboard (an ugly
+score is fine), and we can produce the six metric scores locally.
 
 ---
 
-## 1. Day 1：兩人同步（半天，一起做）
+## 0. The thinking behind this week
 
-面對面或視訊，把以下決定當場拍板並寫進 `README.md`：
+Seven weeks, two people, neither with DL experience. So week one **does not touch modelling** --
+it does three things only:
 
-- [ ] 兩人都到 virtualcellchallenge.org 註冊，確認是同一隊
-- [ ] 下載 validation 資料（三條 cell line 的 non-targeting 表現譜 + 標的基因清單）
-- [ ] 讀規則頁與 `/evaluation` 頁，**把六個指標的名稱和權重抄進 `docs/metrics.md`**
-- [ ] 決定：Python 版本、套件管理器（建議 `uv`）、Git 平台、資料放哪（本機 / 雲端硬碟 / S3）
-- [ ] 決定 GPU 來源（Colab Pro / Lambda / 他公司資源 / NVIDIA Brev credits）
-- [ ] 建 repo、兩人都 clone 成功
-- [ ] 建一個共用的決策紀錄檔 `docs/decisions.md`（每個重大決定一行，附日期與理由）
+1. **Submit once** -- hit every pitfall in format, file size and the upload flow during week one,
+   rather than saving them for the day the test set is released on 10/22.
+2. **Build the local evaluation loop** -- this is where the project is won or lost (see §3).
+3. **Nail down the interface contract** -- so the two of us can then work independently without
+   blocking each other.
 
-**溝通節奏**（當場定下來）：
-- 每週一次 60 分鐘同步會（建議週日晚上）
-- 平時非同步，用 GitHub Issue 溝通，不用聊天軟體討論技術決定
-- 任何改到 `contracts.py` 的 PR，兩人都要 review
+> **Important idea**: Arc will not give us the validation ground truth, so we **cannot** iterate
+> via the leaderboard (too few attempts, feedback too slow). We have to build our own "mock
+> challenge" from public data: train on Replogle's K562 and test on RPE1 as the "unseen cell
+> line". Only once that works do the following six weeks mean anything.
 
 ---
 
-## 2. Repo 結構
+## 1. Day 1: get in sync (half a day, done together)
+
+In person or on a call, settle the following on the spot and write them into `README.md`:
+
+- [ ] Both of us register at virtualcellchallenge.org and confirm we are on the same team
+- [ ] Download the validation data (three cell lines' non-targeting expression profiles + the target gene list)
+- [ ] Read the rules page and the `/evaluation` page, and **copy the six metrics' names and weights into `docs/metrics.md`**
+- [ ] Decide: Python version, package manager (`uv` suggested), git platform, where the data lives (local / cloud drive / S3)
+- [ ] Decide where the GPU comes from (Colab Pro / Lambda / another company's resources / NVIDIA Brev credits)
+- [ ] Create the repo and have both of us clone it successfully
+- [ ] Create a shared decision log, `docs/decisions.md` (one line per major decision, with date and reasoning)
+
+**Communication rhythm** (settle it now):
+- One 60-minute sync per week (Sunday evening suggested)
+- Asynchronous otherwise, communicating via GitHub Issues; no technical decisions in chat apps
+- Any PR touching `contracts.py` needs review from both of us
+
+---
+
+## 2. Repo layout
 
 ```
 vcc2026/
-├── README.md                    # 環境怎麼裝、指令怎麼跑
+├── README.md                    # how to install the environment, how to run the commands
 ├── pyproject.toml               # uv / dependencies
-├── Makefile                     # 所有常用指令的唯一入口
-├── .gitignore                   # data/ 一定要排除
+├── Makefile                     # the single entry point for every common command
+├── .gitignore                   # data/ must be excluded
 │
 ├── configs/
-│   ├── data.yaml                # 資料來源、路徑、QC 參數
+│   ├── data.yaml                # data sources, paths, QC parameters
 │   └── model/
 │       └── mean_baseline.yaml
 │
-├── data/                        # ← gitignore，不進版控
-│   ├── raw/                     # 原始下載檔，只讀不改
-│   ├── interim/                 # 中間產物
-│   └── processed/               # 對齊過、可直接餵模型的
+├── data/                        # <- gitignored, not version controlled
+│   ├── raw/                     # original downloads, read-only
+│   ├── interim/                 # intermediate artefacts
+│   └── processed/               # aligned and ready to feed a model
 │
 ├── src/vcc/
-│   ├── contracts.py         ★   # 介面契約 — 兩人都 import 這個
+│   ├── contracts.py         ★   # the interface contract -- both of us import this
 │   ├── data/
-│   │   ├── loaders.py           # 讀 h5ad，回傳符合契約的物件
-│   │   ├── harmonize.py         # gene symbol 統一、順序對齊
-│   │   └── qc.py                # QC 與 normalization
+│   │   ├── loaders.py           # read h5ad, return objects conforming to the contract
+│   │   ├── harmonize.py         # unify gene symbols, align order
+│   │   └── qc.py                # QC and normalization
 │   ├── models/
-│   │   ├── base.py          ★   # PerturbationModel 抽象類別
-│   │   ├── mean_baseline.py     # 直接回傳 basal 平均（最笨 baseline）
-│   │   └── delta_baseline.py    # 從公開資料抓 delta 平移
+│   │   ├── base.py          ★   # the PerturbationModel abstract class
+│   │   ├── mean_baseline.py     # return basal's mean directly (the dumbest baseline)
+│   │   └── delta_baseline.py    # take deltas from public data and shift
 │   ├── eval/
-│   │   ├── harness.py       ★   # evaluate() 統一入口
-│   │   ├── mock_split.py        # 造「模擬比賽」的 holdout
-│   │   └── report.py            # 分數表格 + 錯誤分析圖
+│   │   ├── harness.py       ★   # the single evaluate() entry point
+│   │   ├── mock_split.py        # build the "mock challenge" holdout
+│   │   └── report.py            # score tables + error analysis figures
 │   └── submit/
-│       └── package.py           # cell-eval2 prep + 打包成提交檔
+│       └── package.py           # cell-eval2 prep + packaging into a submission file
 │
 ├── scripts/
 │   ├── 01_fetch_public_data.py
-│   ├── 02_build_gene_space.py   # 產生全域基因順序，產生後凍結
+│   ├── 02_build_gene_space.py   # generate the global gene order, frozen once produced
 │   ├── 10_predict.py
 │   ├── 20_evaluate_local.py
 │   └── 30_make_submission.py
 │
-├── notebooks/                   # 只放探索，任何邏輯都要搬進 src/
+├── notebooks/                   # exploration only; any logic moves into src/
 ├── docs/
 │   ├── decisions.md
 │   ├── metrics.md
-│   └── datasets.md              # 每個公開資料集的來源、細胞系、擾動數
+│   └── datasets.md              # each public dataset's source, cell line, perturbation count
 └── tests/
     ├── test_contracts.py
     └── test_harness.py
 ```
 
-**兩條規則**
-1. `notebooks/` 裡的東西不可被 `src/` import。探索完就搬進 `src/`。
-2. `data/raw/` 絕不覆寫。任何處理都寫到 `interim/` 或 `processed/`。
+**Two rules**
+1. Nothing in `notebooks/` may be imported by `src/`. Once exploration is done, move it into `src/`.
+2. Never overwrite `data/raw/`. Any processing writes to `interim/` or `processed/`.
 
 ---
 
-## 3. 介面契約 `src/vcc/contracts.py`
+## 3. The interface contract, `src/vcc/contracts.py`
 
-這是整個 repo 最重要的檔案。**Day 2 先把它寫完，其他都往後排。**
+This is the most important file in the repo. **Finish it on Day 2; everything else waits.**
 
 ```python
-"""兩人之間的契約。改這個檔案需要雙方 review。"""
+"""The contract between the two of us. Changing this file needs both reviews."""
 
 from __future__ import annotations
 from abc import ABC, abstractmethod
@@ -110,12 +117,12 @@ import anndata as ad
 import numpy as np
 
 # ─────────────────────────────────────────────
-# 1. 基因空間 — 一旦凍結就不再改
+# 1. Gene space -- frozen once fixed
 # ─────────────────────────────────────────────
 
 @dataclass(frozen=True)
 class GeneSpace:
-    """全域基因順序。所有矩陣的 column 都必須照這個順序。"""
+    """The global gene order. Every matrix's columns must follow it."""
     genes: tuple[str, ...]
 
     @classmethod
@@ -130,20 +137,20 @@ class GeneSpace:
 
 
 # ─────────────────────────────────────────────
-# 2. 預測請求 — 模型收到的全部輸入
+# 2. Prediction request -- everything the model receives
 # ─────────────────────────────────────────────
 
 @dataclass
 class PredictionRequest:
     cell_line: str              # e.g. "HEPG2"
-    basal: ad.AnnData           # non-targeting guide 細胞；var 已對齊 GeneSpace
-    targets: list[str]          # 要預測 knockdown 的基因（gene symbol）
-    n_cells_per_target: dict[str, int]   # 每個 target 要輸出幾顆細胞
+    basal: ad.AnnData           # non-targeting guide cells; var already aligned to GeneSpace
+    targets: list[str]          # genes whose knockdown to predict (gene symbols)
+    n_cells_per_target: dict[str, int]   # how many cells to output per target
     gene_space: GeneSpace
 
 
 # ─────────────────────────────────────────────
-# 3. 模型介面 — 所有模型都長這樣
+# 3. Model interface -- every model looks like this
 # ─────────────────────────────────────────────
 
 class PerturbationModel(ABC):
@@ -151,48 +158,50 @@ class PerturbationModel(ABC):
 
     @abstractmethod
     def fit(self, train_sources: list[ad.AnnData]) -> None:
-        """用公開資料訓練/擬合。zero-shot 模型可以是 no-op。"""
+        """Train/fit on public data. Zero-shot models may make this a no-op."""
 
     @abstractmethod
     def predict(self, request: PredictionRequest) -> ad.AnnData:
-        """回傳預測的擾動後表現譜。
+        """Return the predicted post-perturbation expression profile.
 
-        必須滿足：
+        Must satisfy:
           - .X          shape = (sum(n_cells_per_target), len(gene_space))
-          - .var_names  == gene_space.genes，順序完全一致
-          - .obs["target_gene"]  每顆細胞對應的 knockdown 基因
-          - dtype float32，非負，無 NaN
+          - .var_names  == gene_space.genes, in exactly that order
+          - .obs["target_gene"]  the knockdown gene for each cell
+          - dtype float32, non-negative, no NaN
         """
 
 
 # ─────────────────────────────────────────────
-# 4. 驗證器 — 提交前一定要通過
+# 4. Validator -- must pass before submitting
 # ─────────────────────────────────────────────
 
 def validate_prediction(pred: ad.AnnData, request: PredictionRequest) -> None:
-    """不符合契約就 raise。CI 會跑這個。"""
+    """Raise if the contract is not met. CI runs this."""
     gs = request.gene_space
     expected_rows = sum(request.n_cells_per_target.values())
 
-    assert list(pred.var_names) == list(gs.genes), "基因順序不符"
-    assert pred.n_obs == expected_rows, f"細胞數不符：{pred.n_obs} != {expected_rows}"
-    assert "target_gene" in pred.obs, "缺少 obs['target_gene']"
-    assert set(pred.obs["target_gene"]) <= set(request.targets), "出現未要求的 target"
-    assert not np.isnan(pred.X).any(), "含 NaN"
-    assert (pred.X >= 0).all(), "含負值"
+    assert list(pred.var_names) == list(gs.genes), "gene order mismatch"
+    assert pred.n_obs == expected_rows, f"cell count mismatch: {pred.n_obs} != {expected_rows}"
+    assert "target_gene" in pred.obs, "missing obs['target_gene']"
+    assert set(pred.obs["target_gene"]) <= set(request.targets), "an unrequested target appeared"
+    assert not np.isnan(pred.X).any(), "contains NaN"
+    assert (pred.X >= 0).all(), "contains negative values"
 ```
 
-**這份契約一旦定下**：
-- Yueh-Ting 保證產出的資料符合 `PredictionRequest` 的格式
-- 工程師保證模型吃這個格式、吐出通過 `validate_prediction` 的東西
-- 基因順序凍結後**絕對不改**（改了所有跑過的實驗都作廢）
+**Once this contract is settled**:
+- Yueh-Ting guarantees the data produced conforms to `PredictionRequest`'s format
+- The engineer guarantees the model consumes that format and emits something that passes
+  `validate_prediction`
+- Once the gene order is frozen it is **never changed** (changing it voids every experiment run
+  so far)
 
 ---
 
-## 4. 評估 harness `src/vcc/eval/harness.py`
+## 4. The evaluation harness, `src/vcc/eval/harness.py`
 
 ```python
-"""統一評估入口。兩人跑實驗都用這個，分數才可比。"""
+"""The single evaluation entry point. Both of us run experiments through this so scores compare."""
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -202,9 +211,9 @@ import anndata as ad
 
 @dataclass
 class EvalResult:
-    metrics: dict[str, float]      # 六個官方指標
-    aggregate: float               # 聚合分數
-    per_perturbation: pd.DataFrame # 每個擾動的分數，用來做錯誤分析
+    metrics: dict[str, float]      # the six official metrics
+    aggregate: float               # the aggregate score
+    per_perturbation: pd.DataFrame # per-perturbation scores, for error analysis
     backend: str                   # "official" | "proxy"
     run_id: str
 
@@ -218,120 +227,135 @@ def evaluate(
     cache_dir: Path = Path(".eval_cache"),
 ) -> EvalResult:
     """
-    backend="official"  用 Arc 的 cell-eval2（慢，但這是真分數）
-    backend="proxy"     快速近似版，只在迭代中期用來篩掉明顯爛的方案
+    backend="official"  uses Arc's cell-eval2 (slow, but this is the real score)
+    backend="proxy"     a fast approximation, used mid-iteration only to filter out obvious duds
 
-    ★ 最終決策一律以 official 為準。proxy 只用來省時間。
+    * Final decisions always go by official. proxy exists only to save time.
     """
     ...
 
 
 def compare(results: list[EvalResult]) -> pd.DataFrame:
-    """多個實驗並排比較，輸出 markdown 表格貼進 PR。"""
+    """Compare several experiments side by side, outputting a markdown table to paste into a PR."""
     ...
 ```
 
-**設計重點**
-- 回傳 `per_perturbation` 而不只是總分 — 錯誤分析（Yueh-Ting 的主戰場）全靠它
-- `backend` 抽象化：官方工具改版時只動 harness 內部，模型端完全不受影響
-- 加 `cache_dir`：DE 計算很慢，同樣的輸入不要重算
+**Design points**
+- Return `per_perturbation`, not just the total -- error analysis (Yueh-Ting's main ground)
+  depends entirely on it
+- Abstract the `backend`: when the official tool changes, only the harness' internals move and
+  the model side is untouched
+- Add `cache_dir`: DE computation is slow, so do not recompute identical inputs
 
-### 關鍵：模擬比賽 `src/vcc/eval/mock_split.py`
+### The key piece: the mock challenge, `src/vcc/eval/mock_split.py`
 
-因為拿不到 validation 的 ground truth，本地必須自己造題：
+Since the validation ground truth is unavailable, we have to build our own task locally:
 
 ```python
 def make_mock_challenge(
     sources: dict[str, ad.AnnData],   # {"K562": ..., "RPE1": ..., "Jurkat": ...}
-    holdout_cell_line: str,           # 假裝沒見過的那條
+    holdout_cell_line: str,           # the one we pretend not to have seen
     n_targets: int = 50,
 ) -> tuple[list[ad.AnnData], PredictionRequest, ad.AnnData]:
-    """回傳 (可用的訓練資料, 預測請求, ground truth)。
+    """Return (usable training data, the prediction request, the ground truth).
 
-    holdout 那條 cell line 只交出 non-targeting 細胞，
-    擾動後的資料留著當答案 —— 完全複製官方的 zero-shot 設定。
+    The holdout cell line hands over only its non-targeting cells, and the perturbed data is
+    kept as the answer -- an exact replica of the official zero-shot setup.
     """
 ```
 
-有了它，每個想法都能在本地驗證，不用花排行榜額度。**這是第一週最有價值的產出。**
+With it, every idea can be validated locally without spending leaderboard quota.
+**This is week one's most valuable output.**
 
 ---
 
-## 5. 分工 Checklist
+## 5. Division of work checklist
 
-### Yueh-Ting（資料層 + 評估層 owner）
+### Yueh-Ting (owner of the data layer + evaluation layer)
 
-**Day 2–3**
-- [ ] 裝 `cell-eval`／`cell-eval2`，跑通官方 tutorial（`cell-eval --help` 確認實際參數，README 為準）
-- [ ] 把 `/evaluation` 頁的六個指標抄進 `docs/metrics.md`，每個寫一句「它在懲罰什麼生物學上的錯」
-- [ ] 盤點公開資料集，填 `docs/datasets.md`：Replogle K562/RPE1 genome-scale、Tahoe-100M、scBaseCount、2025 VCC 完整資料集
+**Days 2-3**
+- [ ] Install `cell-eval`/`cell-eval2` and get the official tutorial running (check the real
+      arguments with `cell-eval --help`; the README is authoritative)
+- [ ] Copy the `/evaluation` page's six metrics into `docs/metrics.md`, writing one sentence each
+      on "what biological error it penalises"
+- [ ] Inventory the public datasets and fill in `docs/datasets.md`: Replogle K562/RPE1
+      genome-scale, Tahoe-100M, scBaseCount, the full 2025 VCC dataset
 
-**Day 4–5**
-- [ ] 實作 `harmonize.py`：gene symbol 統一（HGNC alias 對照）、決定全域基因順序
-- [ ] 跑 `02_build_gene_space.py`，產出 `gene_space.txt` 並**凍結**
-- [ ] 下載至少兩條公開 cell line 的 Perturb-seq，做完 QC 存進 `data/processed/`
+**Days 4-5**
+- [ ] Implement `harmonize.py`: unify gene symbols (an HGNC alias mapping) and fix the global gene order
+- [ ] Run `02_build_gene_space.py`, produce `gene_space.txt` and **freeze it**
+- [ ] Download Perturb-seq for at least two public cell lines, QC them, and store them in `data/processed/`
 
-**Day 6–7**
-- [ ] 實作 `mock_split.py`，造出第一個模擬比賽
-- [ ] 用 `mean_baseline` 跑一次完整的 `evaluate()`，確認六個指標都跑得出數字
-- [ ] 寫一段 200 字的觀察：baseline 在哪些擾動上錯最多？是強效應還是弱效應？
+**Days 6-7**
+- [ ] Implement `mock_split.py` and build the first mock challenge
+- [ ] Run a full `evaluate()` with `mean_baseline` and confirm all six metrics produce numbers
+- [ ] Write a 200-word observation: which perturbations does the baseline get most wrong? Strong
+      effects or weak ones?
 
-### 工程師（基礎建設 + 訓練層 owner）
+### The engineer (owner of infrastructure + the training layer)
 
-**Day 2–3**
-- [ ] 建 repo、`pyproject.toml`、`Makefile`、pre-commit（ruff + mypy）
-- [ ] 寫 `contracts.py`（與 Yueh-Ting 一起 review 定稿）
-- [ ] 寫 `tests/test_contracts.py`，用假資料測 `validate_prediction`
-- [ ] 設好 GPU 環境，確認 `torch.cuda.is_available()` 為 True
+**Days 2-3**
+- [ ] Set up the repo, `pyproject.toml`, `Makefile`, pre-commit (ruff + mypy)
+- [ ] Write `contracts.py` (finalised in review with Yueh-Ting)
+- [ ] Write `tests/test_contracts.py`, testing `validate_prediction` with fake data
+- [ ] Set up the GPU environment and confirm `torch.cuda.is_available()` is True
 
-**Day 4–5**
-- [ ] 實作 `mean_baseline.py`（不需要 DL：直接回傳 basal 的平均表現譜）
-- [ ] 實作 `harness.py` 的 `official` backend，包住 cell-eval2 的 CLI
-- [ ] 加實驗追蹤（W&B 或就用 `results/` 下的 CSV，別過度設計）
+**Days 4-5**
+- [ ] Implement `mean_baseline.py` (no DL needed: return basal's mean expression profile directly)
+- [ ] Implement `harness.py`'s `official` backend, wrapping cell-eval2's CLI
+- [ ] Add experiment tracking (W&B, or just CSVs under `results/` -- do not over-engineer)
 
-**Day 6–7**
-- [ ] 實作 `submit/package.py`：預測 → `cell-eval2 prep` → 產出可上傳檔
-- [ ] **跑 `30_make_submission.py`，實際上傳一次**
-- [ ] 把「從零到提交」的完整指令寫進 `README.md`，並實測一次能否照著跑通
+**Days 6-7**
+- [ ] Implement `submit/package.py`: prediction → `cell-eval2 prep` → an uploadable file
+- [ ] **Run `30_make_submission.py` and actually upload once**
+- [ ] Write the complete "from zero to submission" commands into `README.md`, and test once that
+      they can be followed through
 
-### PyTorch 暖身（兩人各自，每天 30–45 分鐘，不要排在工作時間內）
+### PyTorch warm-up (each of us, 30-45 minutes a day, not scheduled inside work hours)
 
-給沒碰過 DL 的人的最短路徑，**只學會用到的部分**：
-1. Tensor 操作、broadcasting、`.to(device)`
+The shortest path for someone who has never touched DL, **learning only the parts we will use**:
+1. Tensor operations, broadcasting, `.to(device)`
 2. `Dataset` / `DataLoader`
-3. 一個最小的 training loop：forward → loss → `backward()` → `optimizer.step()`
-4. `state_dict` 存檔與讀檔
+3. A minimal training loop: forward → loss → `backward()` → `optimizer.step()`
+4. Saving and loading a `state_dict`
 
-**不要**在第一週學 transformer 架構、attention、自己設計 loss。用得到再學。
-
----
-
-## 6. 週日同步會議程（60 分鐘）
-
-1. Demo：從指令跑到提交檔（10 分）
-2. 看排行榜分數與本地 baseline 分數（5 分）
-3. Yueh-Ting 報告錯誤分析觀察（15 分）
-4. 決定第二週方向 — 二選一（20 分）：
-   - **A**：從 Arc 的 State / Stack 官方實作 fine-tune
-   - **B**：先做強的古典統計 baseline（pseudo-bulk + DE priors + delta 平移），有餘力再加 DL
-5. 更新 `docs/decisions.md`（10 分）
-
-> 以你們的背景，**建議傾向 B 起步、A 並行試探**。去年的證據顯示古典統計 + 少量學習成分的混合方法很有競爭力，而且 B 這條路你的 scRNA-seq 專業能直接發揮，不必先補完整個 DL 學習曲線。
+**Do not** learn transformer architectures, attention, or designing your own loss in week one.
+Learn them when they are needed.
 
 ---
 
-## 7. 本週紅線
+## 6. Sunday sync agenda (60 minutes)
 
-- ❌ 不自己設計模型架構
-- ❌ 不在 notebook 裡寫任何會被複用的邏輯
-- ❌ 不在基因順序凍結前開始跑實驗
-- ❌ 不為了追求漂亮的 baseline 分數而延後第一次提交
+1. Demo: from command line to submission file (10 min)
+2. Look at the leaderboard score and the local baseline score (5 min)
+3. Yueh-Ting reports the error analysis observations (15 min)
+4. Decide week two's direction -- one of two (20 min):
+   - **A**: fine-tune from Arc's official State / Stack implementation
+   - **B**: build a strong classical statistical baseline first (pseudo-bulk + DE priors + delta
+     shifting), adding DL if there is capacity
+5. Update `docs/decisions.md` (10 min)
+
+> Given your backgrounds, **leaning towards starting with B while exploring A in parallel is
+> recommended**. Last year's evidence shows that classical statistics mixed with a small learned
+> component is very competitive, and route B lets your scRNA-seq expertise apply directly without
+> first climbing the whole DL learning curve.
 
 ---
 
-## 待確認
+## 7. This week's red lines
 
-- `/evaluation` 頁上六個指標的確切名稱與權重（Day 1 抄下來）
-- 今年的提交工具是 `cell-eval` 還是 `cell-eval2` — 2026 有專屬的 `vcc2026` preset 和 `prep-real-bundle` / `score --real-bundle` 流程，以官方 README 和 `--help` 為準，上面的指令僅供參考
-- 排行榜每日提交次數上限
-- 團隊註冊是否需要在特定日期前完成
+- ❌ Do not design your own model architecture
+- ❌ Do not write any reusable logic inside a notebook
+- ❌ Do not start running experiments before the gene order is frozen
+- ❌ Do not delay the first submission in pursuit of a nicer baseline score
+
+---
+
+## To confirm
+
+- The exact names and weights of the six metrics on the `/evaluation` page (copy them down on Day 1)
+- Whether this year's submission tool is `cell-eval` or `cell-eval2` -- 2026 has a dedicated
+  `vcc2026` preset and a `prep-real-bundle` / `score --real-bundle` flow, so go by the official
+  README and `--help`; the commands above are only indicative
+- The daily submission limit on the leaderboard
+- Whether team registration must be completed by a particular date

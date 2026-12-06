@@ -1,73 +1,82 @@
-# 提交紀錄
+# Submission log
 
-每次提交一行。分數只在**同一個 anchor set 內**可比 —— Arc 換版本後舊分數不能直接比。
+One line per submission. Scores are only comparable **within the same anchor set** -- once Arc
+changes versions, old scores cannot be compared directly.
 
-| 日期 | 模型 | Overall | pds | mse | nmae | fid | reach | jac | Rank | Anchor |
+| Date | Model | Overall | pds | mse | nmae | fid | reach | jac | Rank | Anchor |
 |---|---|---|---|---|---|---|---|---|---|---|
 | 2026-09-16 | `control_sample` | **-0.3143** | -0.065 | 0 | -0.007 | **-1.721** | -0.012 | -0.083 | 884 | `val-r4` |
-| 2026-09-16 | `delta_lookup` λ=1.0 | **+0.0272** | **+0.386** | 0 | -0.012 | -0.264 | +0.075 | -0.021 | **530** | `val-r4` |
-| 2026-09-17 | `delta_lookup` λ=1.0 **+ 隨機取整** | **+0.0499** | **+0.409** | 0 | **+0.034** | **-0.212** | +0.090 | -0.021 | **530** | `val-r4` |
+| 2026-09-16 | `delta_lookup` lambda=1.0 | **+0.0272** | **+0.386** | 0 | -0.012 | -0.264 | +0.075 | -0.021 | **530** | `val-r4` |
+| 2026-09-17 | `delta_lookup` lambda=1.0 **+ stochastic rounding** | **+0.0499** | **+0.409** | 0 | **+0.034** | **-0.212** | +0.090 | -0.021 | **530** | `val-r4` |
 
-Entry `mN1v8N7mqXgpSvPSwxGh` / `aNs0vYZT7XI5CtBhdAlS` / `saZaVwHgqYMJzK97keUy` · panel `vcc2026-val-1` · partition `val`
+Entries `mN1v8N7mqXgpSvPSwxGh` / `aNs0vYZT7XI5CtBhdAlS` / `saZaVwHgqYMJzK97keUy` ·
+panel `vcc2026-val-1` · partition `val`
 
 ---
 
 ## 2026-09-16 · control_sample baseline
 
-第一次提交。目的是踩完流程的坑與建立分數座標，不是追求名次。
+The first submission. The point was to hit every pitfall in the process and establish a score
+coordinate system, not to chase a ranking.
 
-### 驗證了什麼
+### What it verified
 
-- **六項的未加權平均 = -0.3143，與官方 Overall 完全一致** → 我們對計分方式的理解正確
-- `mse` 正好 **0** → 確認它的下界就是 0（六個指標中唯一上下都有界的）
-- `fid` **-1.721** → 接近官方文件說的底線（約 -1.9）
+- **The unweighted mean of the six equals -0.3143, exactly matching the official Overall** → our
+  understanding of the scoring is correct
+- `mse` is exactly **0** → confirming its lower bound is 0 (the only one of the six bounded on
+  both sides)
+- `fid` **-1.721** → close to the floor the official docs mention (about -1.9)
 
-### 關鍵發現：分數幾乎全部由 `fid` 決定
+### Key finding: the score is almost entirely determined by `fid`
 
 | | |
 |---|---|
-| `fid` 佔全部負分的比例 | **91%** |
-| 其餘五項的平均 | -0.033（幾乎就在 baseline 上） |
-| 只把 `fid` 修到 0，其餘不動 | Overall → **-0.028**，改善 11 倍 |
+| `fid`'s share of all the negative score | **91%** |
+| Mean of the other five | -0.033 (essentially at baseline) |
+| Fixing only `fid` to 0, nothing else | Overall → **-0.028**, an 11x improvement |
 
-### 為什麼
+### Why
 
-`control_sample` 對每個擾動都從**同一池**對照細胞抽樣，所以它算出的 DE 全是抽樣噪音 ——
-叫出來的「顯著基因」都是偽陽性，方向大約一半對一半錯。
+`control_sample` samples every perturbation from **the same pool** of control cells, so the DE it
+computes is all sampling noise -- the "significant genes" it calls are all false positives, with
+directions roughly half right and half wrong.
 
-`fid` 的定義正是「預測判為顯著的基因中，方向正確的比例」，而且**用 yield 加權**。
-隨機方向 ≈ 50% 正確 → 直接打到接近底線。
+`fid`'s definition is precisely "among the genes the prediction calls significant, the fraction
+whose direction is correct", and it is **weighted by yield**. Random directions ~ 50% correct →
+straight to near the floor.
 
-### 對下一步的意義
+### What this means for the next step
 
-對接近 baseline 的模型，**分數幾乎完全由「敢不敢叫出顯著基因、叫得準不準」決定**，
-而不是由表現量預測的精度決定。這呼應了指標的組成：六個裡有四個在打 differential expression。
+For a model near baseline, **the score is almost entirely determined by "do you dare call
+significant genes, and are the calls accurate"**, not by the precision of expression prediction.
+That echoes the metrics' composition: four of the six hit differential expression.
 
-**第二週的第一個目標應該是 `fid`**，而不是表現量的 MSE。
+**Week two's first target should be `fid`**, not expression MSE.
 
-### 流程實測
+### Process, measured
 
-| 步驟 | 耗時 |
+| Step | Time |
 |---|---|
-| 產生提交檔（EC2 8 vCPU） | 4:24 |
-| `vcc prep` 打包 | 2:46（峰值 17.7 GiB） |
-| 上傳 3.1 GiB | 4:15（12.3 MiB/s） |
-| Arc 端計分 | 約 10 分鐘 |
+| Generate the submission (EC2, 8 vCPU) | 4:24 |
+| `vcc prep` packaging | 2:46 (peak 17.7 GiB) |
+| Upload 3.1 GiB | 4:15 (12.3 MiB/s) |
+| Scoring at Arc | about 10 minutes |
 
-上傳頻寬（12.3 MiB/s）比下載（157 MiB/s）慢一個數量級。
-之後若要縮短迭代時間，降低預測密度會直接縮短上傳 —— 官方上限 13,200/cell，
-我們目前 5,795。
+Upload bandwidth (12.3 MiB/s) is an order of magnitude slower than download (157 MiB/s).
+If we later want shorter iterations, reducing prediction density shortens the upload directly --
+the official cap is 13,200/cell and we are currently at 5,795.
 
 
 ---
 
-# 排行榜分析（2026-09-16）
+# Leaderboard analysis (2026-09-16)
 
-看了排行榜前 10 名之後，**第二週的目標從 `fid` 改成 `pds`**。推導如下。
+After looking at the leaderboard's top 10, **week two's target changed from `fid` to `pds`**.
+The derivation follows.
 
-## 第 1 名的分數從哪裡來
+## Where first place's score comes from
 
-| 指標 | 分數 | 佔總分 |
+| Metric | Score | Share of total |
 |---|---|---|
 | **pds** | **+0.827** | **49.3%** |
 | reach | +0.335 | 20.0% |
@@ -76,106 +85,114 @@ Entry `mN1v8N7mqXgpSvPSwxGh` / `aNs0vYZT7XI5CtBhdAlS` / `saZaVwHgqYMJzK97keUy` �
 | fid | +0.030 | 1.8% |
 | jac | +0.019 | 1.1% |
 
-## 前 10 名在每個指標上的範圍
+## The top 10's range on each metric
 
 ```
-pds     +0.719 ~ +0.827      我們 -0.065
-reach   +0.217 ~ +0.335      我們 -0.012
-mse     +0.150 ~ +0.354      我們 +0.000
-nmae    +0.132 ~ +0.281      我們 -0.007
-fid     -0.022 ~ +0.039      我們 -1.721
-jac     +0.012 ~ +0.046      我們 -0.083
+pds     +0.719 ~ +0.827      us -0.065
+reach   +0.217 ~ +0.335      us -0.012
+mse     +0.150 ~ +0.354      us +0.000
+nmae    +0.132 ~ +0.281      us -0.007
+fid     -0.022 ~ +0.039      us -1.721
+jac     +0.012 ~ +0.046      us -0.083
 ```
 
-**`fid` 和 `jac` 沒有人拿得到分** —— 第 2 名的 `fid` 是 -0.022，第 3 名 -0.003。
-這兩個指標的「1 分 = 真實重複實驗」那條線幾乎不可能超越，天花板就在 0 附近。
+**Nobody scores on `fid` or `jac`** -- second place's `fid` is -0.022 and third's is -0.003.
+For these two metrics, the "1 = a real replicate experiment" line is essentially unreachable, and
+the ceiling sits around 0.
 
-## 所以「主攻 fid」是錯的
+## So "target fid" was wrong
 
-修好 `fid` 只是**停止自殘**，不是得分：
+Fixing `fid` merely **stops the self-harm**; it does not score:
 
-| 情境 | Overall |
+| Scenario | Overall |
 |---|---|
-| 現況 | -0.314 |
-| 只把 `fid` 修到 0 | **-0.028**（仍低於 baseline，離第 10 名還差 0.253） |
-| 只把 `pds` 做到 0.75 | -0.179 |
-| **兩個都做** | **+0.108**（接近前段班） |
+| As things stand | -0.314 |
+| Fix only `fid` to 0 | **-0.028** (still below baseline, 0.253 off tenth place) |
+| Get only `pds` to 0.75 | -0.179 |
+| **Both** | **+0.108** (close to the leading group) |
 
-`fid` 從 -1.72 修到 0 值 +0.29，但那是填平自己挖的洞。**真正的分數在 `pds`。**
+Taking `fid` from -1.72 to 0 is worth +0.29, but that is filling in a hole we dug ourselves.
+**The real score is in `pds`.**
 
-## `pds` 為什麼可攻
+## Why `pds` is attackable
 
-> 預測的效應是否比較接近它自己的真實效應，而不是別的擾動的。
-> 用 cosine 距離排名，**完全不看幅度**。
+> Whether the predicted effect is closer to its own true effect than to another perturbation's.
+> Ranked by cosine distance, **ignoring magnitude entirely**.
 
-它不要求預測得準，只要求能**分辨**。我們的 baseline 對 300 個擾動預測完全一樣的東西
-→ 排名純屬隨機 → -0.065。
+It does not require accuracy, only **discrimination**. Our baseline predicts exactly the same
+thing for all 300 perturbations → the ranking is pure chance → -0.065.
 
-只要每個擾動往**不同且大致正確的方向**偏移，`pds` 就會起來。
-**這正是 delta 查表能做到的事**，而且同一個模型會連帶改善 `reach`、`nmae`、`fid` ——
-它們都源自同一件事：知道每個 knockdown 讓哪些基因往哪動。
+As long as each perturbation shifts in a **different and roughly correct direction**, `pds` rises.
+**That is exactly what a delta lookup table can do**, and the same model improves `reach`,
+`nmae` and `fid` along the way -- they all come from the same thing: knowing which genes each
+knockdown moves and in which direction.
 
 ---
 
-# 外部參考：Ilyes Baali 的公開分析
+# External reference: Ilyes Baali's public analysis
 
-來源：<https://ilyesbaali.me/blog/virtual-cell-challenge/>
-個人部落格、非同行評審，但數字具體可檢驗，且與我們自己量到的一致。
+Source: <https://ilyesbaali.me/blog/virtual-cell-challenge/>
+A personal blog, not peer-reviewed, but the numbers are concrete and checkable, and consistent
+with what we measured ourselves.
 
-## 跨細胞類型的效應幾乎不守恆
+## Effects are barely conserved across cell types
 
-> 同一種細胞在不同狀態下，效應一致性 **0.25–0.33**。
-> 不同細胞類型之間 **0.016–0.037**，每一對皆然，沒有例外。**十倍的崩塌。**
+> For the same cell in different states, effect consistency is **0.25-0.33**.
+> Between different cell types it is **0.016-0.037**, for every pair, with no exceptions.
+> **A tenfold collapse.**
 
-這解釋了為什麼第 1 名的 Overall 也只有 0.28。與我們量到的 context 間
-pseudobulk 相關性 0.75–0.84 相符。
+This explains why even first place's Overall is only 0.28. It is consistent with the 0.75-0.84
+pseudobulk correlation we measured between contexts.
 
-## 他的結果階梯（我們的路線圖附刻度）
+## His results ladder (our roadmap, with a scale on it)
 
-| 做法 | 結果 |
+| Approach | Result |
 |---|---|
-| 對所有擾動都預測同一個平均反應 | **-0.81** |
-| 只用**一個** cell line 的效應查表 | **rank 167** |
-| **六個**公開螢幕加權平均後查表 | **rank 45** |
+| Predict the same mean response for every perturbation | **-0.81** |
+| A lookup table from **one** cell line's effects | **rank 167** |
+| A lookup table from a weighted average of **six** public screens | **rank 45** |
 
-→ **公開資料集的數量是主要槓桿。** 只靠 Replogle 大概落在 167 名附近。
+→ **The number of public datasets is the main lever.** Replogle alone lands somewhere around
+rank 167.
 
-他自己的說法：*"It is not a model of the cell. It is a means of not requiring one."*
+In his own words: *"It is not a model of the cell. It is a means of not requiring one."*
 
-## 兩個可直接利用的機制
+## Two directly usable mechanisms
 
-**① DE 檢定需要細胞間變異**
+**① DE tests need cell-to-cell variation**
 
-> 三個 differential-expression 的組成都依賴統計檢定，而那些檢定需要細胞間的變異。
+> All three differential-expression components depend on statistical tests, and those tests need
+> variation between cells.
 
-細胞太像 → 統計檢定失效 → DE 三項一起垮。這解釋了為什麼
-「對所有擾動預測同一個平均反應」拿到 -0.81，比我們保留真實異質性的
-`control_sample`（-0.31）更差。
+Cells too alike → the statistical tests fail → all three DE metrics collapse together. This
+explains why "predict the same mean response for every perturbation" scores -0.81, worse than our
+`control_sample` (-0.31), which preserves real heterogeneity.
 
-**② `pds` 不看幅度，但符號錯誤是雙倍懲罰**
+**② `pds` ignores magnitude, but a sign error is penalised double**
 
-實務取捨：
+The practical trade-off:
 
 ```
-方向要對        → pds 與 fid 都受益
-幅度可以保守    → pds 不受影響，nmae/mse 受影響但較輕
-符號千萬不能錯  → 雙倍懲罰
+direction must be right    -> both pds and fid benefit
+magnitude may be conservative -> pds unaffected; nmae/mse affected but less so
+never get the sign wrong   -> double penalty
 ```
 
-**不確定的基因寧可預測「不變」，也不要猜錯方向。**
+**For uncertain genes, predict "no change" rather than guessing the wrong direction.**
 
 
 ---
 
-# 本地 mock challenge：K562 訓練 → RPE1 測試（2026-09-16）
+# Local mock challenge: train on K562 → test on RPE1 (2026-09-16)
 
-不花排行榜額度就能比較模型。完全複製官方的 zero-shot 設定 ——
-RPE1 只交出對照細胞當 basal，擾動後的細胞留著當答案。
+Compare models without spending leaderboard quota. An exact replica of the official zero-shot
+setup -- RPE1 hands over only its control cells as basal, and the perturbed cells are kept as
+the answer.
 
-規模：50 個擾動 × 60 顆細胞 + 3,000 顆對照，基因對齊 8,261/18,533。
-評分用官方 `cell-eval2`，每個模型約 40 秒。
+Scale: 50 perturbations x 60 cells + 3,000 controls, with gene alignment 8,261/18,533.
+Scored with the official `cell-eval2`, about 40 seconds per model.
 
-重跑：
+To re-run:
 
 ```bash
 uv run python scripts/04_mock_challenge.py \
@@ -184,654 +201,697 @@ uv run python scripts/04_mock_challenge.py \
   --n-targets 50 --cells-per-target 60 --shrinkage 1.0 0.7 0.5 0.3
 ```
 
-## 結果（原始值，未經 reference scaling）
+## Results (raw values, without reference scaling)
 
-| λ | pds ↑ | mse ↓ | nmae ↓ | fid ↑ | reach ↑ | jac ↑ |
+| lambda | pds ↑ | mse ↓ | nmae ↓ | fid ↑ | reach ↑ | jac ↑ |
 |---|---|---|---|---|---|---|
 | `control_sample` | 0.478 | 1.049 | 1.054 | 0.000 | 0.091 | **0.200** |
-| **`delta_lookup` λ=1.0** | **0.601** | 1.186 | **0.986** | **0.256** | **0.205** | 0.071 |
-| λ=0.7 | 0.552 | 1.071 | 1.006 | 0.225 | 0.187 | 0.105 |
-| λ=0.5 | 0.525 | **1.044** | 1.025 | 0.164 | 0.161 | 0.134 |
-| λ=0.3 | 0.498 | **1.043** | 1.040 | 0.052 | 0.125 | 0.161 |
+| **`delta_lookup` lambda=1.0** | **0.601** | 1.186 | **0.986** | **0.256** | **0.205** | 0.071 |
+| lambda=0.7 | 0.552 | 1.071 | 1.006 | 0.225 | 0.187 | 0.105 |
+| lambda=0.5 | 0.525 | **1.044** | 1.025 | 0.164 | 0.161 | 0.134 |
+| lambda=0.3 | 0.498 | **1.043** | 1.040 | 0.052 | 0.125 | 0.161 |
 
-`mse` 與 `nmae` 是誤差，**越低越好**；其餘越高越好。
+`mse` and `nmae` are errors, so **lower is better**; higher is better for the rest.
 
-## 兩個結論
+## Two conclusions
 
-### ① delta 查表確實有效
+### ① The delta lookup table really works
 
-`pds` 從 **0.478**（0.5 = 隨機）升到 **0.601**。`fid` 從 **0** 升到 **0.256**，
-`reach` 從 0.091 升到 0.205。這三個都是我們要打的。
+`pds` rises from **0.478** (0.5 = random) to **0.601**. `fid` rises from **0** to **0.256**, and
+`reach` from 0.091 to 0.205. All three are what we are targeting.
 
-### ② 不要做均勻 shrinkage
+### ② Do not use uniform shrinkage
 
-λ 越小，pds / nmae / fid / reach 全部單調變差，只有 mse 和 jac 變好。
-而 `pds` 佔前段班總分的 **49%**，`jac` 只佔 **1.1%** —— 這個取捨沒得選。
+The smaller lambda, the monotonically worse pds / nmae / fid / reach, with only mse and jac
+improving. And `pds` is **49%** of the leading group's total while `jac` is only **1.1%** --
+there is no trade to make.
 
-**但均勻 shrinkage 是鈍器。** 轉移品質因基因而異（`SMG5` r=0.665，中位數只有 0.103，
-見 `transfer.md`）。該做的是**按信心縮放**：轉移得好的基因用完整幅度保住 pds/fid，
-轉移得差的縮小以救回 mse。`03_measure_transfer.py` 已經算得出那個信心分數。
+**But uniform shrinkage is a blunt instrument.** Transfer quality varies by gene (`SMG5` r=0.665
+against a median of only 0.103, see `transfer.md`). What should be done is **scaling by
+confidence**: genes that transfer well keep full magnitude to protect pds/fid, and those that
+transfer poorly get shrunk to rescue mse. `03_measure_transfer.py` can already compute that
+confidence score.
 
-## 量測上的注意
+## A measurement caveat
 
-評分器警告 **45/50 的 label 才對得上被量測的基因**，另外 5 個
-（`MRPL36` `MRPL44` `MRPS21` `MRPS35` `TXN`）「scored WITHOUT exclusion ...
-CAN inflate its score」。
+The scorer warns that **only 45/50 labels map to measured genes**, with the other 5
+(`MRPL36` `MRPL44` `MRPS21` `MRPS35` `TXN`) "scored WITHOUT exclusion ... CAN inflate its score".
 
-這 5 個是真的不在 RPE1 量測的 8,749 個基因裡（我們只對齊到 8,261 個），
-不是 bug，而且對所有模型一視同仁，所以模型間的比較仍然有效 ——
-但**絕對值略為偏高**。
+Those 5 genuinely are not among RPE1's 8,749 measured genes (we only aligned 8,261), so this is
+not a bug, and it applies equally to all models, so comparisons between models remain valid --
+but **the absolute values are slightly inflated**.
 
-第一次跑時未解析的是 `C16ORF86`，那是大小寫 bug（官方空間寫 `C16orf86`），
-已修正。這是同一個 bug 的第二個出沒地點。
+On the first run the unresolved name was `C16ORF86`, which was the casing bug (the official space
+writes `C16orf86`), now fixed. That is the second place the same bug showed up.
 
 
 ---
 
-# 2026-09-16 · delta_lookup：Overall 由負轉正
+# 2026-09-16 · delta_lookup: Overall turns positive
 
-Entry `aNs0vYZT7XI5CtBhdAlS`。K562 genome-wide pseudo-bulk 查表，λ=1.0。
+Entry `aNs0vYZT7XI5CtBhdAlS`. A K562 genome-wide pseudo-bulk lookup table, lambda=1.0.
 
 ```
-Overall   -0.3143  →  +0.0272          Rank  884 → 530
-pds       -0.0645  →  +0.3858   +0.450  ← 佔前段班總分 49%
-fid       -1.7206  →  -0.2643   +1.456
-reach     -0.0117  →  +0.0748   +0.086
-jac       -0.0826  →  -0.0209   +0.062
-mse        0       →   0        持平（下界）
-nmae      -0.0066  →  -0.0124   -0.006
+Overall   -0.3143  ->  +0.0272          Rank  884 -> 530
+pds       -0.0645  ->  +0.3858   +0.450  <- 49% of the leading group's total
+fid       -1.7206  ->  -0.2643   +1.456
+reach     -0.0117  ->  +0.0748   +0.086
+jac       -0.0826  ->  -0.0209   +0.062
+mse        0       ->   0        unchanged (lower bound)
+nmae      -0.0066  ->  -0.0124   -0.006
 ```
 
-**Overall 轉正代表已經比「對每個擾動都預測 context 平均譜」好** —— 跨過了座標原點。
+**Overall turning positive means we are already better than "predict the context mean profile for
+every perturbation"** -- we crossed the origin of the coordinate system.
 
-## 最重要的結果：mock challenge 被驗證了
+## The most important result: the mock challenge is validated
 
-| 指標 | mock 預測 | 實際 | |
+| Metric | Mock prediction | Actual | |
 |---|---|---|---|
-| `pds` | 改善 | 改善 (+0.450) | ✓ |
-| `fid` | 改善 | 改善 (+1.456) | ✓ |
-| `reach` | 改善 | 改善 (+0.086) | ✓ |
-| `jac` | 變差 | 改善 (+0.062) | ✗ |
-| `nmae` | 改善 | 持平 | — |
-| `mse` | 變差 | 持平 | — |
+| `pds` | improve | improved (+0.450) | ✓ |
+| `fid` | improve | improved (+1.456) | ✓ |
+| `reach` | improve | improved (+0.086) | ✓ |
+| `jac` | worsen | improved (+0.062) | ✗ |
+| `nmae` | improve | unchanged | — |
+| `mse` | worsen | unchanged | — |
 
-**三個主要指標的方向全部預測正確。** `jac` 猜反，但它只佔 1.1%。
+**The direction of all three main metrics was predicted correctly.** `jac` was backwards, but it
+is only 1.1%.
 
-→ **之後所有迭代都可以在本機做**（40 秒一次），排行榜額度只留給驗證過的版本。
-這是本專案最有價值的基礎建設，比名次重要。
+→ **Every subsequent iteration can be done locally** (40 seconds a run), with leaderboard quota
+reserved for validated versions. This is the project's most valuable infrastructure, worth more
+than the ranking.
 
-## 剩餘空間（相對第 1 名 0.2795）
+## Remaining headroom (against first place's 0.2795)
 
 ```
-pds     +0.386  →  +0.827     還差 +0.441   ← 仍是最大的
-fid     -0.264  →  +0.030     還差 +0.294
-reach   +0.075  →  +0.335     還差 +0.260
-nmae    -0.012  →  +0.246     還差 +0.258
-mse      0.000  →  +0.220     還差 +0.220   ← 完全沒開發
-jac     -0.021  →  +0.019     還差 +0.040
+pds     +0.386  ->  +0.827     +0.441 to go   <- still the largest
+fid     -0.264  ->  +0.030     +0.294 to go
+reach   +0.075  ->  +0.335     +0.260 to go
+nmae    -0.012  ->  +0.246     +0.258 to go
+mse      0.000  ->  +0.220     +0.220 to go   <- entirely undeveloped
+jac     -0.021  ->  +0.019     +0.040 to go
 
-離第 10 名 (0.2257) 還差 0.1985
+0.1985 off tenth place (0.2257)
 ```
 
-`mse` 正好 0（它的下界）—— 我們在表現量準確度上**完全等同於 context 平均譜**，
-那是一整塊沒開發的空間。
+`mse` is exactly 0 (its lower bound) -- on expression accuracy we are **exactly equal to the
+context mean profile**, which is a whole block of undeveloped space.
 
-## 對照外部參考
+## Against the external reference
 
-外部分析說「單一 cell line 查表 → rank 167，六個螢幕加權平均 → rank 45」。
-我們用單一來源（K562 genome-wide）拿到 **rank 530** —— 比那個數字差，
-可能的原因：
+The outside analysis says "a single-cell-line lookup table → rank 167, a weighted average of six
+screens → rank 45". With a single source (K562 genome-wide) we got **rank 530** -- worse than
+that number. Possible reasons:
 
-- 他用的六個螢幕裡可能有更接近 A/B/C 的細胞類型（我們的 A=Jurkat、B=HeLa、
-  C=頭頸鱗癌，而 K562 是紅血球系，離三者都遠）
-- 我們只涵蓋 41% 的基因（Replogle pseudo-bulk 只量了 8,246 個）
-- 他可能對幅度做了處理（我們是直接套用）
+- His six screens may include cell types closer to A/B/C (ours are A=Jurkat, B=HeLa,
+  C=head and neck SCC, while K562 is erythroid and far from all three)
+- We cover only 41% of genes (the Replogle pseudo-bulk measured just 8,246)
+- He may have processed the magnitudes (we apply them directly)
 
-**加入第二、第三個資料集是下一個最大的槓桿。**
+**Adding a second and third dataset is the next biggest lever.**
 
 
 ---
 
-# 按信心縮放（2026-09-16，mock challenge）
+# Scaling by confidence (2026-09-16, mock challenge)
 
-逐基因的跨細胞株轉移權重。信心 = 「當這些擾動在 K562 把某個基因往某方向推時，
-RPE1 也同方向嗎」的相關係數（2,003 個共同擾動，6,714 個基因估得出來）。
+Per-gene cross-cell-line transfer weights. Confidence = the correlation answering "when these
+perturbations push some gene in a direction in K562, does RPE1 go the same way" (2,003 shared
+perturbations, 6,714 genes estimable).
 
-`power` 是銳利度，權重正規化成平均 1（重分配強度，不是整體縮小）。
+`power` is the sharpness, and the weights are normalised to mean 1 (redistributing magnitude, not
+shrinking overall).
 
-| 模型 | pds ↑ | mse ↓ | nmae ↓ | fid ↑ | reach ↑ | jac ↑ |
+| Model | pds ↑ | mse ↓ | nmae ↓ | fid ↑ | reach ↑ | jac ↑ |
 |---|---|---|---|---|---|---|
 | `control_sample` | 0.478 | 1.049 | 1.054 | 0.000 | 0.091 | **0.200** |
-| `delta_lookup` λ=1 | 0.601 | **1.186** | 0.986 | 0.256 | 0.205 | 0.071 |
+| `delta_lookup` lambda=1 | 0.601 | **1.186** | 0.986 | 0.256 | 0.205 | 0.071 |
 | **`delta+conf` p=0.5** | **0.638** | 1.242 | **0.962** | 0.350 | 0.225 | 0.061 |
 | `delta+conf` p=1 | **0.650** | 1.439 | 1.056 | 0.456 | 0.213 | 0.042 |
 | `delta+conf` p=2 | 0.644 | 2.344 | 1.276 | **0.477** | **0.252** | 0.048 |
 
-## 機制與預測相反
+## The mechanism is the opposite of what was predicted
 
-原本預期「按信心縮放能同時改善 pds 與 mse」。實際上 **`mse` 明顯變差**。
+We expected "scaling by confidence improves pds and mse together". In fact **`mse` clearly got
+worse**.
 
-原因：正規化讓權重平均為 1，所以**可靠的基因被放大**（最高 5.5 倍），
-不是把不可靠的縮小。方向類指標（pds/fid/reach）因此變好，
-但幅度被誇大 —— 平方誤差最吃這個。
+The reason: normalisation makes the weights average 1, so **reliable genes get amplified** (up to
+5.5x) rather than unreliable ones being shrunk. The direction metrics (pds/fid/reach) improve as
+a result, but magnitudes get exaggerated -- and squared error is what suffers most from that.
 
-它不是「保守化」，是「把力氣集中到可靠的基因上」。
+It is not "being conservative", it is "concentrating effort on the reliable genes".
 
-## p=0.5 是甜蜜點
+## p=0.5 is the sweet spot
 
-相對 λ=1（六個裡四個改善，而且是權重最高的三個）：
-
-```
-pds     0.601 → 0.638   ✅  佔前段班總分 49%
-reach   0.205 → 0.225   ✅  佔 20%
-nmae    0.986 → 0.962   ✅  佔 15%（全場最佳）
-fid     0.256 → 0.350   ✅
-mse     1.186 → 1.242   ❌  佔 13%
-jac     0.071 → 0.061   ❌  佔 1%
-```
-
-p=1 的 pds 更高，但 `nmae` 掉到比 baseline 還差、`mse` 更慘 ——
-那兩個加起來佔 28%，不划算。
-
-## ⚠️ 這個結果有洩漏，是上界不是估計值
+Against lambda=1 (four of the six improve, and they are the three most heavily weighted):
 
 ```
-信心從   K562 × RPE1   學
-mock 測         RPE1
+pds     0.601 -> 0.638   ✅  49% of the leading group's total
+reach   0.205 -> 0.225   ✅  20%
+nmae    0.986 -> 0.962   ✅  15% (best in the field)
+fid     0.256 -> 0.350   ✅
+mse     1.186 -> 1.242   ❌  13%
+jac     0.071 -> 0.061   ❌  1%
 ```
 
-改善確實存在且不小，但**無法區分「真的守恆的反應」與「K562 和 RPE1 剛好像」**。
+p=1 has a higher pds, but `nmae` falls below baseline and `mse` is worse still -- those two
+together are 28%, so it is not worth it.
 
-### 乾淨的驗證需要第三條細胞株
+## ⚠️ This result is leaky; it is an upper bound, not an estimate
 
 ```
-信心從   K562 × RPE1        學
-mock 測  K562 → H1 hESC     ← 完全獨立
+confidence learned from   K562 x RPE1
+mock tested on                  RPE1
 ```
 
-2025 VCC 的 H1 hESC（15.5 GB，`gs://arc-institute-virtual-cell-atlas/`）
-與我們 300 個 target 只有 8% 重疊，**當查表來源沒價值**，
-但**當獨立的第三條細胞株來驗證信心泛化，價值很高**。
+The improvement is real and not small, but it is **impossible to distinguish "genuinely conserved
+responses" from "K562 and RPE1 happening to be alike"**.
 
-這推翻了先前「2025 VCC CP 值差」的判斷 —— 價值不在覆蓋率，在獨立性。
+### A clean validation needs a third cell line
+
+```
+confidence learned from   K562 x RPE1
+mock tested on            K562 -> H1 hESC     <- fully independent
+```
+
+The 2025 VCC's H1 hESC (15.5 GB, `gs://arc-institute-virtual-cell-atlas/`) overlaps our 300
+targets by only 8%, so it is **worthless as a lookup table source**, but **as an independent third
+cell line for validating that confidence generalises, it is very valuable**.
+
+This refutes the earlier judgement that "2025 VCC is poor value" -- the value is not in coverage,
+it is in independence.
 
 
 ---
 
-# ⚠️ 乾淨驗證推翻了按信心縮放（2026-09-16）
+# ⚠️ Clean validation refuted scaling by confidence (2026-09-16)
 
-上一節的信心權重結果**有洩漏** —— 信心從 K562×RPE1 學，而 mock 測的就是 RPE1。
-下載 2025 VCC 的 **H1 hESC**（15.5 GB）做獨立驗證，結論相反。
+The previous section's confidence-weight result is **leaky** -- the confidence was learned from
+K562 x RPE1 while the mock tested RPE1 itself. We downloaded the 2025 VCC's **H1 hESC** (15.5 GB)
+for an independent validation, and the conclusion reverses.
 
-## H1 hESC holdout（K562 訓練、RPE1 算信心、H1 測試，三者互不相干）
+## H1 hESC holdout (train on K562, confidence from RPE1, test on H1, all three disjoint)
 
-221,273 cells × 18,080 genes，38,176 顆對照。
-50 個擾動 × 150 顆細胞 + 4,000 顆對照，**基因對齊 18,077/18,533（97.5%）**。
+221,273 cells x 18,080 genes, with 38,176 controls.
+50 perturbations x 150 cells + 4,000 controls, **gene alignment 18,077/18,533 (97.5%)**.
 
-| 模型 | pds ↑ | mse ↓ | nmae ↓ | fid ↑ | reach ↑ |
+| Model | pds ↑ | mse ↓ | nmae ↓ | fid ↑ | reach ↑ |
 |---|---|---|---|---|---|
 | `control_sample` | 0.489 | **1.013** | **0.997** | 0.000 | 0.059 |
-| **`delta_lookup` λ=1** | **0.776** | 2.963 | 0.997 | 0.490 | **0.132** |
+| **`delta_lookup` lambda=1** | **0.776** | 2.963 | 0.997 | 0.490 | **0.132** |
 | `delta+conf` p=0.5 | 0.742 | 2.977 | 1.023 | 0.492 | 0.115 |
 | `delta+conf` p=1 | 0.733 | 3.123 | 1.047 | 0.488 | 0.128 |
 
-**信心權重讓 `pds` 單調變差**（0.776 → 0.742 → 0.733），`reach`、`nmae`、`mse` 也全部變差。
+**The confidence weights make `pds` monotonically worse** (0.776 → 0.742 → 0.733), and `reach`,
+`nmae` and `mse` all get worse too.
 
-## 兩個 mock 的對照
+## The two mocks side by side
 
 ```
-                  RPE1 mock（有洩漏）    H1 mock（乾淨）
-delta λ=1             pds 0.601             pds 0.776
-delta+conf p=0.5      pds 0.638  ↑改善      pds 0.742  ↓變差
+                  RPE1 mock (leaky)      H1 mock (clean)
+delta lambda=1        pds 0.601             pds 0.776
+delta+conf p=0.5      pds 0.638  ↑better    pds 0.742  ↓worse
 ```
 
-**那個改善完全是洩漏造成的。** 從 RPE1 學到的「哪些基因會轉移」是
-RPE1 專屬的，不是通用的「守恆反應」。
+**That improvement was entirely caused by leakage.** What was learned from RPE1 about "which
+genes transfer" is RPE1-specific, not a general "conserved response".
 
-## 結論
+## Conclusions
 
-1. **不要提交 `delta+conf`。** 目前最佳仍是 `delta_lookup` λ=1.0
-2. **逐基因的轉移信心這條路，用兩條細胞株學是行不通的** ——
-   學到的是「K562 和 RPE1 的共同點」，不是「跨細胞類型守恆的東西」
-3. 若要再試，需要**三條以上**細胞株求交集，而不是兩條求相關
+1. **Do not submit `delta+conf`.** The best is still `delta_lookup` lambda=1.0
+2. **The per-gene transfer confidence route cannot be learned from two cell lines** -- what gets
+   learned is "what K562 and RPE1 have in common", not "what is conserved across cell types"
+3. To try again, we need **three or more** cell lines to intersect, not two to correlate
 
-## 方法論上的教訓
+## The methodological lesson
 
-當初若照「直接送出、用排行榜當裁判」的建議做：
+Had we followed the suggestion to "just submit and let the leaderboard judge":
 
-- 浪費一次額度
-- 送出**更差的模型**
-- 而且分數只掉一點的話，很可能歸因於雜訊而繼續往這個方向投資好幾天
+- a quota slot wasted
+- a **worse model** submitted
+- and if the score only dropped slightly, it would most likely have been attributed to noise,
+  sending us days further in this direction
 
-**15.5 GB 和 15 分鐘，換掉一個會把整個方向帶偏的錯誤結論。**
+**15.5 GB and 15 minutes bought out a wrong conclusion that would have derailed the whole
+direction.**
 
-→ **任何「從資料學來的權重」都必須在完全獨立的 holdout 上驗證。**
-mock challenge 本身的設計會決定結論，設計錯了比沒有還危險。
+→ **Any "weight learned from data" must be validated on a completely independent holdout.**
+The mock challenge's own design determines the conclusion, and a badly designed one is more
+dangerous than none.
 
-## 附帶觀察
+## Incidental observation
 
-`delta_lookup` 在 H1 上的 `pds` 是 **0.776**，遠高於 RPE1 mock 的 0.601。
-兩個 mock 的最大差異是基因覆蓋率（H1 18,077 vs RPE1 8,261）——
-值得之後查證這是不是主因。
+`delta_lookup`'s `pds` on H1 is **0.776**, far above the RPE1 mock's 0.601. The biggest difference
+between the two mocks is gene coverage (H1 18,077 vs RPE1 8,261) -- worth verifying later whether
+that is the main cause.
 
-但 `mse` 在 H1 上是 **2.963**，遠差於 RPE1 的 1.186。K562 的幅度轉到 H1 更不準。
+But `mse` on H1 is **2.963**, far worse than RPE1's 1.186. K562's magnitudes transfer to H1 even
+less accurately.
 
 
 ---
 
-# 單一數字的本機評估（2026-09-16）
+# Single-number local evaluation (2026-09-16)
 
-先前 mock 只輸出六個原始指標值，方向不同（`mse`/`nmae` 越低越好）、尺度不同，
-**用肉眼比較會得出錯誤結論**。H1 的 λ 掃描就卡在這裡：`pds`/`reach`/`fid` 要 λ=1、
-`mse` 要 λ=0.3，分不出誰贏。
+The earlier mock only output the six raw metric values, which point in different directions
+(`mse`/`nmae` are better when lower) on different scales, so **eyeballing them leads to wrong
+conclusions**. The H1 lambda sweep got stuck exactly there: `pds`/`reach`/`fid` wanted lambda=1
+while `mse` wanted lambda=0.3, with no way to tell which won.
 
-現在 harness 用 `cell_eval2.build_generic_baseline` 算出官方的 0 分點，
-再用 `score_metrics` 換算成 baseline-relative 分數，得到單一的 **`overall`** ——
-與排行榜的 Overall 同定義。
+The harness now computes the official 0 point with `cell_eval2.build_generic_baseline` and
+converts to baseline-relative scores with `score_metrics`, giving a single **`overall`** -- with
+the same definition as the leaderboard's Overall.
 
 ```python
-base = baseline_reference(truth)          # 約 40 秒，同一份 truth 只算一次
+base = baseline_reference(truth)          # about 40 seconds, computed once per truth
 res = evaluate(pred, truth, baseline=base)
-res.overall                                # ← 唯一該拿來比較模型的數字
+res.overall                                # <- the only number that should be used to compare models
 ```
 
-## 兩個獨立 holdout 的完整比較
+## Full comparison on two independent holdouts
 
-40 個擾動 × 120 顆細胞 + 3,000 顆對照。
+40 perturbations x 120 cells + 3,000 controls.
 
-### H1 hESC（乾淨）
+### H1 hESC (clean)
 
-| 模型 | overall | pds | nmae | fid | reach | jac |
+| Model | overall | pds | nmae | fid | reach | jac |
 |---|---|---|---|---|---|---|
-| **`delta_lookup` λ=1.0** | **+0.1418** | +0.537 | -0.093 | +0.393 | -0.042 | +0.056 |
-| `delta` + 零值上調 | +0.1409 | +0.517 | -0.092 | +0.402 | -0.039 | +0.057 |
-| `delta` + 信心 p=0.5 | +0.1386 | +0.526 | -0.108 | +0.395 | -0.041 | +0.059 |
-| `delta_lookup` λ=0.7 | +0.1156 | +0.452 | -0.079 | +0.315 | -0.033 | +0.038 |
+| **`delta_lookup` lambda=1.0** | **+0.1418** | +0.537 | -0.093 | +0.393 | -0.042 | +0.056 |
+| `delta` + zero upregulation | +0.1409 | +0.517 | -0.092 | +0.402 | -0.039 | +0.057 |
+| `delta` + confidence p=0.5 | +0.1386 | +0.526 | -0.108 | +0.395 | -0.041 | +0.059 |
+| `delta_lookup` lambda=0.7 | +0.1156 | +0.452 | -0.079 | +0.315 | -0.033 | +0.038 |
 | `control_sample` | -0.0597 | -0.040 | -0.097 | -0.129 | -0.088 | -0.004 |
 
-### RPE1（信心權重在這裡有洩漏）
+### RPE1 (where the confidence weights leak)
 
-| 模型 | overall |
+| Model | overall |
 |---|---|
-| `delta` + 信心 p=0.5 | +0.0988 ← 「最佳」，但這是洩漏 |
-| `delta` + 零值上調 | +0.0686 |
-| `delta_lookup` λ=1.0 | +0.0622 |
-| `delta_lookup` λ=0.7 | +0.0207 |
+| `delta` + confidence p=0.5 | +0.0988 <- "best", but this is leakage |
+| `delta` + zero upregulation | +0.0686 |
+| `delta_lookup` lambda=1.0 | +0.0622 |
+| `delta_lookup` lambda=0.7 | +0.0207 |
 | `control_sample` | -0.0674 |
 
-## 結論
+## Conclusions
 
-**① λ=1.0 定案** —— 兩個 holdout 都贏過 λ=0.7。不要 shrinkage。
+**① lambda=1.0 settled** -- both holdouts beat lambda=0.7. No shrinkage.
 
-**② 信心權重確認是洩漏** —— RPE1 第一、H1 倒退。
-**兩個 holdout 給出相反排名就是洩漏的指紋。**
+**② The confidence weights are confirmed as leakage** -- first on RPE1, backwards on H1.
+**Opposite rankings on two holdouts are the fingerprint of leakage.**
 
-**③ 零值上調不值得** —— H1 −0.0009、RPE1 +0.0064，一正一負且都在雜訊等級。
-增加複雜度換不到東西，保持預設關閉。
+**③ Zero upregulation is not worth it** -- H1 -0.0009, RPE1 +0.0064: one positive, one negative,
+both at noise level. Added complexity for nothing; leave it off by default.
 
-→ **模型不變。目前最佳仍是最簡單的 `delta_lookup` λ=1.0。**
+→ **The model is unchanged. The best is still the simplest `delta_lookup` lambda=1.0.**
 
-## 一個限制
+## One limitation
 
-我們缺 ceiling（「1 分」那個定義點）。`compute_ceiling` 只算得出 `pds_cosine`，
-其餘指標需要官方預先算好的 anchor bundle。
+We lack the ceiling (the definition point for "1"). `compute_ceiling` can only compute
+`pds_cosine`; the other metrics need an anchor bundle precomputed by the organisers.
 
-所以本機的 `overall` 與排行榜的 Overall **絕對值不同**（不同細胞株、不同 panel、
-缺 ceiling），但**排序與量級對得上**，足以拿來做模型選擇。
+So our local `overall` and the leaderboard's Overall **differ in absolute value** (different cell
+lines, a different panel, no ceiling), but **the ordering and the magnitude line up**, which is
+enough for model selection.
 
 
 ---
 
-# 反應異質性：失敗，且機制假設被推翻（2026-09-16）
+# Response heterogeneity: failed, and the mechanistic assumption refuted (2026-09-16)
 
-假設：真實 CRISPRi 反應是異質的，把同一個 delta 套到全部細胞等於假設每顆都被
-完美 knockdown。讓一部分細胞拿**完整** delta、其餘不動，可以降低平均幅度
-（救 `mse`）而不傷 `pds`（cosine 不看幅度），且避開均勻 shrinkage 的取整數損失。
+Hypothesis: real CRISPRi response is heterogeneous, and applying the same delta to every cell
+assumes every one was perfectly knocked down. Giving some cells the **full** delta and leaving the
+rest untouched would lower the mean magnitude (rescuing `mse`) without hurting `pds` (cosine
+ignores magnitude), while avoiding uniform shrinkage's rounding loss.
 
 | `responder_fraction` | H1 | RPE1 |
 |---|---|---|
 | **1.0** | **+0.1418** | **+0.0622** |
 | 0.8 | +0.1284 | +0.0384 |
 | 0.6 | +0.1026 | +0.0235 |
-| 0.4 | +0.0726 | −0.0108 |
-| 0.2 | +0.0122 | −0.0392 |
+| 0.4 | +0.0726 | -0.0108 |
+| 0.2 | +0.0122 | -0.0392 |
 
-**兩個 holdout 都單調變差。**
+**Both holdouts get monotonically worse.**
 
-## `mse` 一格都沒動
+## `mse` did not budge once
 
-整個假設的核心是「降低平均幅度能把 `mse` 拉離下界」。
-實際上 **`mse` 在每一個設定下都是 0.0**，包含 `control_sample`。
+The hypothesis' whole core was "lowering the mean magnitude pulls `mse` away from its lower bound".
+In fact **`mse` is 0.0 at every setting**, including for `control_sample`.
 
-### 為什麼這是結構性的
+### Why this is structural
 
-`mse` 量的是「預測的表現譜離真實的有多近」，以 context 平均譜為 0 分。
-要贏過它，預測必須**真的比平均譜更接近真實** —— 方向對不夠，**幅度也要對**。
+`mse` measures "how close the predicted expression profile is to the truth", with the context mean
+profile as 0. To beat that, the prediction has to be **genuinely closer to the truth than the mean
+profile** -- the direction being right is not enough, **the magnitude has to be right too**.
 
-我們的跨細胞株轉移是 r≈0.10。套用一個大部分是錯的效應，
-**平均而言是把預測推離真實而不是拉近**。所以不管怎麼縮放、怎麼分配，
-`mse` 都 ≤ baseline，scaled 之後永遠是 0。
+Our cross-cell-line transfer is r~0.10. Applying an effect that is mostly wrong **pushes the
+prediction away from the truth on average rather than towards it**. So no matter how we scale or
+allocate, `mse` stays <= baseline, which after scaling is always 0.
 
-前段班拿得到 0.22，代表它可以贏 —— 但要靠**更準的效應估計**，不是事後調整。
+The leading group gets 0.22, so it can be won -- but it needs **more accurate effect estimates**,
+not post-hoc adjustment.
 
 ---
 
-# 三次失敗指向同一個結論
+# Three failures pointing at the same conclusion
 
-| 想法 | 結果 | 日期 |
+| Idea | Result | Date |
 |---|---|---|
-| 按信心縮放 | 洩漏；乾淨 holdout 上變差 | 2026-09-16 |
-| 零值上調 | 雜訊等級（−0.0009 / +0.0064） | 2026-09-16 |
-| 反應異質性 | 兩個 holdout 單調變差 | 2026-09-16 |
+| Scaling by confidence | leakage; worse on a clean holdout | 2026-09-16 |
+| Zero upregulation | noise level (-0.0009 / +0.0064) | 2026-09-16 |
+| Response heterogeneity | monotonically worse on both holdouts | 2026-09-16 |
 
-**共同點：三個都是在同一張 K562 查表上做事後調整。**
+**What they share: all three are post-hoc adjustments to the same K562 lookup table.**
 
-→ **限制在查表本身的品質，不在怎麼套用它。**
+→ **The limit is in the table's own quality, not in how it is applied.**
 
-下一步必須改變查表，而不是改變套用方式。可動的三個數字：
+The next step has to change the table, not the way it is applied. Three numbers can move:
 
 ```
-基因覆蓋率     7,681 / 18,533 (41%)   ← Replogle pseudo-bulk 只量了 8,246 個
-target 覆蓋率    266 / 300   (89%)
-資料來源          K562 一條             ← 跨細胞類型轉移 r≈0.10
+gene coverage       7,681 / 18,533 (41%)   <- the Replogle pseudo-bulk measured only 8,246
+target coverage       266 / 300   (89%)
+data sources          one K562 line         <- cross-cell-type transfer r~0.10
 ```
 
 
 ---
 
-# 四條線共識的信心權重 & guide 平均（2026-09-17）
+# Four-line consensus confidence weights & guide averaging (2026-09-17)
 
-兩條線學信心失敗後（學到的是 K562–RPE1 的私交），改用 **四條線、六對關係取共識**：
-每個基因的信心 = 六對之間跨擾動相關係數的平均。逐基因 r 中位 **+0.120**，p90 +0.286。
-在 H1（第五條、完全獨立）與 RPE1（是四條之一，部分洩漏）上驗證：
+After learning confidence from two lines failed (what it learned was the private K562-RPE1
+relationship), we switched to **a consensus over four lines and six pairwise relationships**: each
+gene's confidence = the mean of the cross-perturbation correlations over the six pairs. The
+per-gene r has a median of **+0.120** and p90 of +0.286. Validated on H1 (a fifth, fully
+independent line) and RPE1 (one of the four, so partly leaky):
 
-| 模型 | **H1（乾淨）** | RPE1（部分洩漏） |
+| Model | **H1 (clean)** | RPE1 (partly leaky) |
 |---|---|---|
 | `delta` + conf4 p=0.5 | **+0.1433** | +0.0964 |
-| `delta` λ=1 | +0.1418 | +0.0622 |
+| `delta` lambda=1 | +0.1418 | +0.0622 |
 | `delta` + conf4 p=1 | +0.1386 | **+0.1036** |
-| `control_sample` | −0.0597 | −0.0674 |
+| `control_sample` | -0.0597 | -0.0674 |
 
-**H1 上 p=0.5 只多 +0.0015 —— 雜訊等級**（先前零值上調的 ±0.005 就被判為雜訊）。
-p=1 反而 −0.0032。RPE1 上大幅改善，但它在訓練的四條裡面，不算數。
+**On H1, p=0.5 gains only +0.0015 -- noise level** (the +/-0.005 of zero upregulation was already
+judged noise). p=1 is actually -0.0032. RPE1 improves substantially, but it is one of the four
+training lines, so it does not count.
 
-四條線確實把兩條線的 −0.0032 拉回 +0.0015（方向符合「線越多越不 overfit」），
-但幅度太小不足以採用。原因也很清楚：**守恆的訊號本身就只有 r≈0.12**，沒多少東西可以重新加權。
+Four lines did pull the two-line -0.0032 back to +0.0015 (consistent with "more lines, less
+overfitting"), but the magnitude is too small to adopt. The reason is also clear: **the conserved
+signal itself is only r~0.12**, so there is not much to reweight.
 
-→ **不採用。** 這是信心縮放的第二次、也是最後一次嘗試。
+→ **Not adopted.** This was confidence scaling's second and last attempt.
 
-## guide 平均
+## Guide averaging
 
-Replogle 每個基因有多把 guide（P1 / P2 / P1P2），`build_delta_table` 取第一把。
-但只有 **788 / 9,866（8%）** 的基因有超過一把，最多 5 把。
+Replogle has several guides per gene (P1 / P2 / P1P2), and `build_delta_table` takes the first.
+But only **788 / 9,866 (8%)** of genes have more than one, with a maximum of 5.
 
-| 模型 | H1 | RPE1 |
+| Model | H1 | RPE1 |
 |---|---|---|
-| `delta` 第一把 guide | **+0.1418** | **+0.0622** |
-| `delta` 全部平均 | +0.1406 | +0.0501 |
+| `delta`, first guide | **+0.1418** | **+0.0622** |
+| `delta`, averaging all | +0.1406 | +0.0501 |
 
-平均反而**變差**（RPE1 −0.012）。可能是把強 guide 跟弱 guide 平均稀釋了訊號。→ **不採用。**
+Averaging is actually **worse** (RPE1 -0.012). Possibly averaging strong guides with weak ones
+dilutes the signal. → **Not adopted.**
 
 ---
 
-# 今天的總帳：五個想法，五個否決
+# Today's tally: five ideas, five rejections
 
-| # | 想法 | H1（乾淨）| 判決 |
+| # | Idea | H1 (clean) | Verdict |
 |---|---|---|---|
-| 1 | 按信心縮放（兩條線） | −0.0032 | 洩漏 |
-| 2 | 零值上調 | −0.0009 | 雜訊 |
-| 3 | 反應異質性 | −0.013 ~ −0.130 | 單調變差 |
-| 4 | 按信心縮放（四條線） | +0.0015 | 雜訊 |
-| 5 | guide 平均 | −0.0012 | 雜訊，RPE1 變差 |
+| 1 | Scaling by confidence (two lines) | -0.0032 | leakage |
+| 2 | Zero upregulation | -0.0009 | noise |
+| 3 | Response heterogeneity | -0.013 ~ -0.130 | monotonically worse |
+| 4 | Scaling by confidence (four lines) | +0.0015 | noise |
+| 5 | Guide averaging | -0.0012 | noise, worse on RPE1 |
 
-**全部是在同一張 K562 查表上做事後調整，全部失敗。**
-四條線的轉移矩陣解釋了為什麼：跨細胞株能轉移的只有 r≈0.06–0.09 那一小塊，
-而且**每一對都差不多** —— 沒有隱藏的結構可以靠加權挖出來。
+**All of them are post-hoc adjustments to the same K562 lookup table, and all of them failed.**
+The four-line transfer matrix explains why: all that transfers across cell lines is the small
+r~0.06-0.09 block, and **every pair is about the same** -- there is no hidden structure for
+weighting to dig out.
 
-最簡單的 `delta_lookup` λ=1.0 仍是最佳。**沒有花任何排行榜額度。**
+The simplest `delta_lookup` lambda=1.0 is still the best. **No leaderboard quota was spent.**
 
 
 ---
 
-# ★ 基因覆蓋率消融：找到槓桿了（2026-09-17）
+# ★ Gene coverage ablation: the lever found (2026-09-17)
 
-把 Replogle 表的 7,681 個有 delta 的基因**隨機遮掉一部分**，看 overall 掉多快。
-不需要新資料，兩個 holdout 都乾淨。
+Randomly mask out part of the Replogle table's 7,681 genes that have a delta and see how fast
+overall falls. No new data needed, and both holdouts are clean.
 
-| 覆蓋率 | 基因數 | **H1** | **RPE1** |
+| Coverage | Genes | **H1** | **RPE1** |
 |---|---|---|---|
 | **100%** | 7,681 | **+0.1418** | **+0.0622** |
 | 75% | 5,760 | +0.1202 | +0.0271 |
 | 50% | 3,840 | +0.0983 | +0.0191 |
-| 25% | 1,920 | +0.0682 | −0.0175 |
-| 10% | 768 | +0.0184 | −0.0402 |
-| `control_sample` | 0 | −0.0597 | −0.0674 |
+| 25% | 1,920 | +0.0682 | -0.0175 |
+| 10% | 768 | +0.0184 | -0.0402 |
+| `control_sample` | 0 | -0.0597 | -0.0674 |
 
-**陡峭、單調、兩個 holdout 一致，而且在 100% 處毫無飽和跡象。**
-`pds` 對覆蓋率的依賴尤其強（H1：0.537 → 0.472 → 0.362 → 0.329 → 0.112）。
+**Steep, monotonic, consistent across both holdouts, and showing no sign of saturation at 100%.**
+`pds`' dependence on coverage is especially strong (H1: 0.537 → 0.472 → 0.362 → 0.329 → 0.112).
 
-## 意義
+## What it means
 
-五個事後調整全部失敗，是因為它們都在 **41% 的覆蓋率**裡打轉 ——
-分數被那 **59% 沒有任何資訊的基因**鎖住了。
+All five post-hoc adjustments failed because they were all circling inside **41% coverage** --
+the score was locked by the **59% of genes carrying no information at all**.
 
-粗略外推（H1 斜率 ≈ 每個基因 +1.1–1.3×10⁻⁵）：從 7,681 補到 18,533 理論上 **+0.12 ~ +0.14**。
-要打大折扣 —— Replogle 沒量到的基因在 K562 本來就低表現，效應可能較弱 ——
-但**就算只有一半，也比今天所有嘗試加起來大一個數量級**。
+A rough extrapolation (the H1 slope is ~ +1.1-1.3x10⁻⁵ per gene): filling from 7,681 to 18,533
+would in theory be worth **+0.12 to +0.14**. That needs a heavy discount -- the genes Replogle did
+not measure are low-expression in K562 to begin with, so their effects are probably weaker -- but
+**even at half, it is an order of magnitude larger than everything tried today combined**.
 
-## 下一步：怎麼取得那 59% 的 delta
+## Next step: how to obtain that 59% of the deltas
 
-Replogle 只量了 K562 裡有表現的 8,246 個基因，**單細胞版也一樣**（RPE1 單細胞 8,749 = bulk）。
-沒有現成資料直接補。兩條路：
+Replogle measured only the 8,246 genes expressed in K562, and **the single-cell version is the
+same** (RPE1 single-cell 8,749 = bulk). No existing dataset fills it directly. Two routes:
 
-1. **用 2025 VCC H1（18,080 基因）當來源** —— 但只有 25 個 target 重疊，且 H1 是我們的 holdout
-2. **插補（imputation）**：用有 delta 的基因預測沒 delta 的基因。
-   H1 資料有 150 個擾動 × 18,080 個基因，可以**學**「已覆蓋基因的 log2FC → 未覆蓋基因的 log2FC」
-   的對應，套到 Replogle 的 9,377 個擾動上。
+1. **Use the 2025 VCC H1 (18,080 genes) as a source** -- but only 25 targets overlap, and H1 is
+   our holdout
+2. **Imputation**: predict the genes without a delta from the ones that have one.
+   The H1 data has 150 perturbations x 18,080 genes, so we can **learn** the mapping "covered
+   genes' log2FC → uncovered genes' log2FC" and apply it to Replogle's 9,377 perturbations.
 
-   乾淨的驗證設計：H1 的 150 個擾動切兩半 —— A 半學對應、B 半當 truth；
-   B 半的 delta 來自 Replogle + 插補。B 半的 truth 有完整 18,080 個基因，所以插補的基因**會被計分**。
+   The clean validation design: split H1's 150 perturbations in half -- half A learns the mapping
+   and half B is the truth; half B's deltas come from Replogle + imputation. Half B's truth has all
+   18,080 genes, so the imputed genes **do get scored**.
 
-這會是第一個真正「訓練」出來的元件。
+This would be the first genuinely "trained" component.
 
-
----
-
-# 基因插補：覆蓋率 41% → 98%，分數完全沒動（2026-09-17）
-
-驗證設計（乾淨）：H1 的 150 個擾動切兩半，110 個學「已覆蓋基因 → 未覆蓋基因」
-的 ridge 對應，40 個當測試。測試擾動完全沒參與學習。
-
-| 模型 | 覆蓋基因 | overall |
-|---|---|---|
-| `delta` 僅 Replogle | 7,681 (41%) | **+0.167627** |
-| `delta` + H1 插補 | 18,175 (98%) | +0.167605 |
-| `control_sample` | 0 | −0.0220 |
-
-**多補 10,494 個基因，overall 動了 −0.00002。**
-
-## 診斷：為什麼
-
-對 40 個沒學過的擾動，比較預測與 H1 真值的相關性：
-
-```
-Replogle 已覆蓋基因 → H1 真值           r = 0.123   ← 跨細胞株轉移的天花板
-插補出來的基因      → H1 真值           r = 0.014   ← 幾乎是零
-插補上界（餵 H1 自己的真值當輸入）       r = 0.334   ← 插補機制本身沒問題
-```
-
-**插補機制是好的，但餵給它的訊號只有 r=0.123，輸出就剩 0.014。**
-線性組合會把弱訊號平均掉、把噪音累積起來 —— 誤差是相乘的。
-
-### 這解釋了消融的不對稱
-
-| | 每個座標帶的訊號 | 結果 |
-|---|---|---|
-| 遮掉已覆蓋基因 | 拿走 r=0.123 | 分數腰斬 |
-| 加入插補基因 | 加入 r=0.014 | 毫無變化 |
-
-消融真正在說的是「**更多有訊號的基因**會有幫助」，不是「更多基因」。
-**無法插補出源頭沒有的資訊。**
 
 ---
 
-# 兩天的總帳：六個想法，六個否決
+# Gene imputation: coverage 41% → 98%, and the score did not move at all (2026-09-17)
 
-| # | 想法 | 乾淨 holdout 上的改變 | 根本原因 |
+The validation design (clean): split H1's 150 perturbations in half, with 110 learning the ridge
+mapping "covered genes → uncovered genes" and 40 as the test. The test perturbations took no part
+in the learning.
+
+| Model | Covered genes | overall |
+|---|---|---|
+| `delta`, Replogle only | 7,681 (41%) | **+0.167627** |
+| `delta` + H1 imputation | 18,175 (98%) | +0.167605 |
+| `control_sample` | 0 | -0.0220 |
+
+**10,494 extra genes filled in, and overall moved by -0.00002.**
+
+## Diagnosis: why
+
+For the 40 perturbations never seen in learning, correlate the prediction against H1's truth:
+
+```
+Replogle's covered genes -> H1 truth              r = 0.123   <- the ceiling of cross-cell-line transfer
+the imputed genes        -> H1 truth              r = 0.014   <- essentially zero
+imputation's upper bound (feeding H1's own truth)  r = 0.334   <- the mechanism itself is fine
+```
+
+**The imputation mechanism is good, but the signal fed into it is only r=0.123, and the output is
+left at 0.014.** A linear combination averages a weak signal away while accumulating noise -- the
+errors are multiplicative.
+
+### This explains the ablation's asymmetry
+
+| | Signal per coordinate band | Result |
+|---|---|---|
+| Mask out covered genes | removes r=0.123 | the score halves |
+| Add imputed genes | adds r=0.014 | no change at all |
+
+What the ablation is really saying is "**more genes with signal** would help", not "more genes".
+**You cannot impute information the source does not have.**
+
+---
+
+# Two days' tally: six ideas, six rejections
+
+| # | Idea | Change on a clean holdout | Root cause |
 |---|---|---|---|
-| 1 | 按信心縮放（兩條線） | −0.0032 | 學到的是 K562–RPE1 私交 |
-| 2 | 零值上調 | −0.0009 | 雜訊 |
-| 3 | 反應異質性 | −0.013 ~ −0.130 | mse 是結構性地贏不了 |
-| 4 | 按信心縮放（四條線） | +0.0015 | 守恆訊號只有 r≈0.12，沒東西可加權 |
-| 5 | guide 平均 | −0.0012 | 只有 8% 基因有多把 guide |
-| 6 | **基因插補** | **−0.00002** | **插補不出源頭沒有的資訊** |
+| 1 | Scaling by confidence (two lines) | -0.0032 | it learned the private K562-RPE1 relationship |
+| 2 | Zero upregulation | -0.0009 | noise |
+| 3 | Response heterogeneity | -0.013 ~ -0.130 | mse is structurally unwinnable |
+| 4 | Scaling by confidence (four lines) | +0.0015 | the conserved signal is only r~0.12, nothing to weight |
+| 5 | Guide averaging | -0.0012 | only 8% of genes have several guides |
+| 6 | **Gene imputation** | **-0.00002** | **you cannot impute information the source does not have** |
 
-**全部瓶頸在同一個數字：跨細胞株的轉移只有 r≈0.09–0.12。**
+**Everything bottlenecks on the same number: cross-cell-line transfer is only r~0.09-0.12.**
 
-不是覆蓋率、不是加權方式、不是取整數、不是 guide 品質。
-所有「在 K562 查表上做事後處理」的路徑都被封死了。
+Not coverage, not the weighting scheme, not the rounding, not guide quality.
+Every route that is "post-processing on the K562 lookup table" is sealed off.
 
-## 唯一還沒試的方向
+## The one direction not yet tried
 
-我們現在有 **四條細胞株 × ~2,000 個共同擾動** 的網格（K562 / RPE1 / Jurkat / HepG2）。
-那是一個真正的訓練集，可以學：
+We now have a grid of **four cell lines x ~2,000 shared perturbations** (K562 / RPE1 / Jurkat /
+HepG2). That is a genuine training set, and it can learn:
 
-> 給定「擾動 p 在細胞株 X 的效應」與「細胞株 Y 的基線狀態」，
-> 預測「擾動 p 在細胞株 Y 的效應」
+> Given "perturbation p's effect in cell line X" and "cell line Y's baseline state",
+> predict "perturbation p's effect in cell line Y"
 
-也就是**學 context 適應函數**，而不是假設效應守恆。這才是比賽真正在問的問題
-（官方原話：two contexts might respond differently to the same knockout,
-which is the point of the Challenge）。
+That is, **learn a context adaptation function** rather than assuming the effect is conserved.
+This is what the challenge is really asking (in the organisers' words: two contexts might respond
+differently to the same knockout, which is the point of the Challenge).
 
-四條線共用的是 essential 面板（與我們 300 個 target 重疊 0%），所以是在
-essential 基因上學適應函數、套用到我們的 target —— 這是合法的遷移，
-而且可以在 H1（第五條線）上做乾淨驗證。
+The four lines share the essential panel (0% overlap with our 300 targets), so this means learning
+the adaptation function on essential genes and applying it to our targets -- a legitimate
+transfer, and one that can be validated cleanly on H1 (a fifth line).
 
-這是個多天的工程，不是一次實驗。
+This is several days of engineering, not one experiment.
 
 
 ---
 
-# Context 適應函數：失敗，但診斷出兩個明確的機制（2026-09-17）
+# Context adaptation function: failed, but two clear mechanisms diagnosed (2026-09-17)
 
-不再假設效應守恆，改用四條線（K562/RPE1/Jurkat/HepG2）× 1,732 個共同擾動
-展開成 12 個有序配對，逐基因擬合：
+Instead of assuming the effect is conserved, use four lines (K562/RPE1/Jurkat/HepG2) x 1,732
+shared perturbations expanded into 12 ordered pairs, fitting per gene:
 
-    effect_Y[p,g] ≈ α_g·effect_X[p,g] + β_g·Δbase[g] + γ_g·effect_X·Δbase + δ_g
+    effect_Y[p,g] ~ alpha_g*effect_X[p,g] + beta_g*Delta base[g] + gamma_g*effect_X*Delta base + delta_g
 
-`Δbase` 是兩條線基線表現之差 —— zero-shot 時唯一拿得到的 context 資訊。
-在 **H1（第五條線）** 上驗證。
+`Delta base` is the difference in baseline expression between the two lines -- the only context
+information available zero-shot. Validated on **H1 (a fifth line)**.
 
-| 模型 | overall | pds |
+| Model | overall | pds |
 |---|---|---|
-| **`delta` 直接照抄** | **+0.1418** | **0.537** |
-| 適應 只留擾動項 + 保幅度 | +0.1284 | 0.493 |
-| 適應 完整模型 | +0.0610 | 0.142 |
-| 適應 只留擾動項 | +0.0590 | 0.255 |
-| `control_sample` | −0.0597 | −0.040 |
+| **`delta`, copied straight over** | **+0.1418** | **0.537** |
+| adaptation, perturbation terms only + preserve magnitude | +0.1284 | 0.493 |
+| adaptation, full model | +0.0610 | 0.142 |
+| adaptation, perturbation terms only | +0.0590 | 0.255 |
+| `control_sample` | -0.0597 | -0.040 |
 
-## 兩個被診斷出來的機制
+## The two mechanisms diagnosed
 
-### ① 最小平方最佳化了錯的目標
+### ① Least squares optimised the wrong objective
 
-擬合結果：**α 中位數 +0.130，99.2% 的基因 α<0.5**。
+The fit gives **a median alpha of +0.130, with 99.2% of genes at alpha<0.5**.
 
-模型學到「效應在 Y 只有 X 的 13%」—— 那是最小平方在 r≈0.10 時**正確**的答案。
-但 `pds` 完全不看幅度，而 counts 是整數，均勻縮小會讓小幅度變化被 `round()` 吃光。
+The model learned that "the effect in Y is only 13% of X's" -- which is the **correct** least
+squares answer at r~0.10. But `pds` ignores magnitude entirely, and counts are integers, so
+uniform shrinkage lets `round()` eat small changes.
 
-**模型最佳化 log2FC 的 MSE，比賽問的卻是方向。**
+**The model optimises MSE of log2FC, while the challenge asks about direction.**
 
-### ② 與擾動無關的項會摧毀辨別力
+### ② Perturbation-independent terms destroy discrimination
 
-`β_g·Δbase[g]` 和截距 `δ_g` 對同一個 context 的每個擾動都是同一個常數，
-會給 300 個擾動的效應向量加上同一大塊共同成分。
-而 `pds` 是用 cosine 距離**互相比較**擾動 —— 共同成分讓它們彼此變像。
+`beta_g*Delta base[g]` and the intercept `delta_g` are the same constant for every perturbation in
+a given context, so they add one large shared component to all 300 effect vectors.
+And `pds` compares perturbations **against each other** with cosine distance -- a shared component
+makes them resemble one another.
 
-移除這兩項讓 `pds` 從 0.142 回到 0.255，再加上保幅度回到 0.493。
+Removing those two terms takes `pds` from 0.142 back to 0.255, and adding preserve-magnitude takes
+it to 0.493.
 
-**兩個修正合計救回 0.060 → 0.128，但仍低於直接照抄的 0.142。**
+**The two fixes together recover 0.060 → 0.128, but it is still below the 0.142 of copying
+straight over.**
 
-## 收斂到與實驗 1、4 相同的結論
+## Converging on the same conclusion as experiments 1 and 4
 
-保幅度之後，`e[g]·(α_g + γ_g·Δ_g)` 本質上就是逐基因的重新加權。
-我們已經用三種完全獨立的方法導出過那個權重：
+With magnitude preserved, `e[g]*(alpha_g + gamma_g*Delta_g)` is essentially per-gene reweighting.
+We have already derived that weight three completely independent ways:
 
-| 權重來源 | H1 上的變化 |
+| Weight source | Change on H1 |
 |---|---|
-| 兩條線的轉移相關性 | −0.0032 |
-| 四條線的共識相關性 | +0.0015 |
-| 擬合出來的適應係數 | −0.013 |
+| Two lines' transfer correlation | -0.0032 |
+| Four lines' consensus correlation | +0.0015 |
+| The fitted adaptation coefficients | -0.013 |
 
-**三次獨立推導全部 ≈0 或更差。** 能轉移的 r≈0.10 訊號在基因之間分布得相當均勻，
-沒有一群基因轉移得特別好到足以改善辨別力。
+**Three independent derivations, all ~0 or worse.** The transferable r~0.10 signal is distributed
+fairly evenly across genes, with no group of genes transferring well enough to improve
+discrimination.
 
 ---
 
-# 七個想法，七個否決
+# Seven ideas, seven rejections
 
-| # | 想法 | H1 上的變化 | 診斷出的原因 |
+| # | Idea | Change on H1 | Diagnosed cause |
 |---|---|---|---|
-| 1 | 按信心縮放（兩條線） | −0.0032 | 學到的是 K562–RPE1 私交 |
-| 2 | 零值上調 | −0.0009 | 雜訊 |
-| 3 | 反應異質性 | −0.013 ~ −0.130 | `mse` 結構性贏不了 |
-| 4 | 按信心縮放（四條線） | +0.0015 | 守恆訊號只有 r≈0.12 |
-| 5 | guide 平均 | −0.0012 | 只有 8% 基因有多把 guide |
-| 6 | 基因插補 | −0.00002 | 插補不出源頭沒有的資訊 |
-| 7 | **context 適應函數** | **−0.013** | MSE 目標錯誤 + 常數項摧毀辨別力 |
+| 1 | Scaling by confidence (two lines) | -0.0032 | it learned the private K562-RPE1 relationship |
+| 2 | Zero upregulation | -0.0009 | noise |
+| 3 | Response heterogeneity | -0.013 ~ -0.130 | `mse` is structurally unwinnable |
+| 4 | Scaling by confidence (four lines) | +0.0015 | the conserved signal is only r~0.12 |
+| 5 | Guide averaging | -0.0012 | only 8% of genes have several guides |
+| 6 | Gene imputation | -0.00002 | you cannot impute information the source does not have |
+| 7 | **Context adaptation function** | **-0.013** | wrong MSE objective + constant terms destroy discrimination |
 
-**`delta_lookup` λ=1.0 —— 最簡單的版本 —— 在七輪嘗試後仍是最佳。**
-全部在本機兩個 holdout 上否決，**沒有花任何一次排行榜額度。**
+**`delta_lookup` lambda=1.0 -- the simplest version -- is still the best after seven rounds.**
+All rejected locally on two holdouts, **without spending a single leaderboard slot.**
 
-## 這告訴我們什麼
+## What this tells us
 
-在「K562 pseudo-bulk 查表 + 事後處理」這個模型族裡，我們已經在局部最佳解上。
-剩下的改進必須來自**不同的模型族** —— 例如直接從單細胞分布學習
-（Arc 的 State 就是這一類），而不是從 pseudo-bulk 的 delta 出發。
+Within the "K562 pseudo-bulk lookup table + post-processing" model family, we are at a local
+optimum. Remaining improvement has to come from **a different model family** -- for example
+learning directly from the single-cell distribution (Arc's State is of that kind) rather than
+starting from pseudo-bulk deltas.
 
 
 ---
 
-## 2026-09-17 · delta_lookup + 隨機取整
+## 2026-09-17 · delta_lookup + stochastic rounding
 
-**+0.0272 → +0.0499（+0.0227）。六個指標沒有一個退步。** Rank 仍是 530 —— 那段排行榜很擠。
+**+0.0272 → +0.0499 (+0.0227). Not one of the six metrics regressed.** Rank is still 530 -- that
+stretch of the leaderboard is crowded.
 
-唯一的改動是把 `_apply_factors` 裡的 `np.rint` 換成保期望值的隨機取整。
-不新增資料、不估任何參數 —— 修的是我們自己管線裡的數值偏誤。
+The only change was replacing `np.rint` in `_apply_factors` with expectation-preserving stochastic
+rounding. No new data and no parameters estimated -- it fixes a numerical bias in our own pipeline.
 
-### 為什麼 `np.rint` 是錯的
+### Why `np.rint` is wrong
 
-counts 是整數但 `count × fold_change` 不是。一顆細胞某基因 count=3、factor=1.15
-得 3.45，`rint` 取回 3 —— **效應完全消失**。scRNA-seq 大多數基因就是低 count，
-所以被抹掉的正好是最常見的那些。隨機取整讓 3.45 有 45% 機率變 4，期望值守恆；
-跨 400 顆細胞聚合後 pseudo-bulk 的 log2FC 就回來了，而四個 DE 指標算的正是聚合後的差異。
+Counts are integers but `count x fold_change` is not. A cell with a gene at count=3 and
+factor=1.15 gives 3.45, and `rint` takes it back to 3 -- **the effect vanishes entirely**. Most
+genes in scRNA-seq are exactly this low-count, so what gets erased is the most common case.
+Stochastic rounding makes 3.45 become 4 with probability 45%, conserving the expectation;
+aggregated over 400 cells the pseudo-bulk log2FC comes back, and the four DE metrics measure
+exactly that aggregated difference.
 
-### 本機迴圈第三次驗證成功
+### The local loop validated a third time
 
-| | 預測 | 實際 |
+| | Prediction | Actual |
 |---|---|---|
-| 方向 | 正 | 正 ✓ |
-| 幅度 | +0.0045（H1）到 +0.0304（RPE1） | **+0.0227**（落在區間中間）✓ |
+| Direction | positive | positive ✓ |
+| Magnitude | +0.0045 (H1) to +0.0304 (RPE1) | **+0.0227** (mid-interval) ✓ |
 
-前兩次只框住方向，這次連幅度都框住了。
+The first two times it only bracketed the direction; this time it bracketed the magnitude too.
 
-### 哪個指標動最多
+### Which metrics moved most
 
-`fid` +0.052、`nmae` +0.046、`pds` +0.023。`nmae` 從負轉正（-0.012 → +0.034）
-是新的 —— 它量的是 log2FC 大小準不準，正是隨機取整在修的東西。`mse` 仍是 0，
-與「結構上贏不了」的既有結論一致。機制與結果對得上，不是碰運氣。
+`fid` +0.052, `nmae` +0.046, `pds` +0.023. `nmae` turning positive (-0.012 → +0.034) is new --
+it measures whether log2FC magnitudes are right, which is exactly what stochastic rounding fixes.
+`mse` is still 0, consistent with the existing conclusion that it is structurally unwinnable.
+Mechanism and result agree; this was not luck.
 
-### 一致性檢查
+### Consistency check
 
-stored entries 2,057,773,781（舊版 2,086,123,310）—— 略低，與本機量到的
-密度變化（5,876 vs 5,952 /cell）吻合。
+stored entries 2,057,773,781 (the old version was 2,086,123,310) -- slightly lower, matching the
+density change measured locally (5,876 vs 5,952 /cell).
 
 
 ---
 
-## 2026-11-05 · 最終階段提交（D/E/F）
+## 2026-11-05 · Final phase submission (D/E/F)
 
-**entry `nPdmgESijOP4lQBzM8XS`，status published，23:40 UTC（截止前 19 分鐘）。**
-模型：`delta_lookup` λ=1.0 + 隨機取整 —— 與驗證階段最後一次提交同一組設定。
+**Entry `nPdmgESijOP4lQBzM8XS`, status published, 23:40 UTC (19 minutes before the deadline).**
+Model: `delta_lookup` lambda=1.0 + stochastic rounding -- the same configuration as the validation
+phase's last submission.
 
 ```
 Partition:  test
@@ -839,32 +899,36 @@ Panel:      vcc2026-test-1
 Anchor set: vcc2026-testD-r1 + vcc2026-testE-r1 + vcc2026-testF-r1
 ```
 
-**最終分數要等官方公布得獎者才揭曉**，`vcc submit` 不回傳數字。
+**The final score is only revealed when the organisers announce the winners**; `vcc submit`
+returns no number.
 
-### 三個差點毀掉提交的問題
+### Three problems that nearly ruined the submission
 
-| # | 問題 | 後果 | 怎麼擋下的 |
+| # | Problem | Consequence | How it was caught |
 |---|---|---|---|
-| 1 | **最終 300 個標的與驗證階段只重疊 129 個** | `load_target_genes()` 預設讀 `data/reference/pert_counts.csv`（驗證清單），會用錯的基因產生預測 | 下載後第一件事就是比對兩份清單；加 `--perts` 參數 |
-| 2 | **`vcc` CLI 0.2.0 不認得 D/E/F** | `vcc prep` 直接拒絕：「Valid labels are A, B, C」 | `uv tool upgrade vcc-cli` → 0.3.0 |
-| 3 | 舊的 `.vcc` 擋住輸出 | prep 報 "Output already exists" | 改用 `-o final_DEF.vcc` |
+| 1 | **The final 300 targets overlap the validation phase's by only 129** | `load_target_genes()` defaults to `data/reference/pert_counts.csv` (the validation list) and would generate predictions for the wrong genes | the first thing after downloading was comparing the two lists; added a `--perts` argument |
+| 2 | **`vcc` CLI 0.2.0 does not recognise D/E/F** | `vcc prep` refuses outright: "Valid labels are A, B, C" | `uv tool upgrade vcc-cli` → 0.3.0 |
+| 3 | An old `.vcc` blocked the output | prep reported "Output already exists" | switched to `-o final_DEF.vcc` |
 
-第 1 個最危險 —— 如果 `vcc prep` 沒有驗證標的清單，我們會交出一份用錯誤 300 個基因
-產生的預測，**而且每一步看起來都正常**。
+The first is the most dangerous -- if `vcc prep` did not validate the target list, we would have
+submitted a prediction generated from the wrong 300 genes, **with every step looking normal**.
 
-### 按計畫運作的部分
+### What worked as planned
 
-- **context 標籤不可能弄反**：`context_label()` 從對照檔讀，dry-run 確認 D=120,000 / E=120,000 / F=120,000
-- **基因清單完全相同**（18,533），`GeneSpace` 不用動
-- **K562 gwps 對最終 300 的覆蓋是 277**（驗證階段 272），產檔時實際用到 273
-- 打包峰值 **29.6 GB RAM**（驗證階段是 17.7 GB）—— 8 GB 的 Mac 絕對跑不動
+- **The context labels cannot be swapped**: `context_label()` reads them from the control file, and
+  the dry-run confirmed D=120,000 / E=120,000 / F=120,000
+- **The gene list is completely identical** (18,533), so `GeneSpace` needed no change
+- **K562 gwps covers 277 of the final 300** (272 in the validation phase), with 273 actually used
+  when generating the file
+- Packaging peaked at **29.6 GB of RAM** (17.7 GB in the validation phase) -- an 8 GB Mac could
+  never run it
 
-### 時間線
+### Timeline
 
-| 步驟 | 耗時 |
+| Step | Time |
 |---|---|
-| `vcc datasets download controls-final`（614 MB） | 3 秒 |
-| 產生 h5ad（360,000 × 18,533） | 4:41 |
+| `vcc datasets download controls-final` (614 MB) | 3 seconds |
+| Generate the h5ad (360,000 x 18,533) | 4:41 |
 | `vcc prep` | 2:40 |
-| 上傳 3.0 GiB | 3:51 |
-| 計分 | ~15 分 |
+| Upload 3.0 GiB | 3:51 |
+| Scoring | ~15 min |

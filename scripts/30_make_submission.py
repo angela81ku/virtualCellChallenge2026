@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""產生一份完整提交檔 (三個 context, 360,000 × 18,533)。
+"""Generate a complete submission file (three contexts, 360,000 x 18,533).
 
     uv run python scripts/30_make_submission.py --model control_sample
     uv run python scripts/30_make_submission.py --model mean --contexts A
 
-產出 submissions/<model>.h5ad, 接著用官方 CLI 打包與檢查:
+Produces submissions/<model>.h5ad, then package and check it with the official CLI:
 
     vcc prep submissions/<model>.h5ad -g data/controls/gene_names.csv \
         --perts data/controls/pert_counts.csv --dry-run
 
-記憶體: 逐 context 產生、逐塊寫檔, 峰值約一個 context 的 basal (~2 GB),
-不是整份提交的 17 GB。
+Memory: generated context by context and written block by block, so the peak is about one
+context's basal (~2 GB), not the 17 GB of the whole submission.
 """
 
 from __future__ import annotations
@@ -41,8 +41,8 @@ MODELS = {
     "delta_lookup": DeltaLookupModel,
 }
 
-# 這支要跑十幾分鐘。非 tty 時 Python 會緩衝 stdout, 進度全部卡在緩衝區裡,
-# 分不出是還在跑還是卡死了。
+# This takes ten-odd minutes. When not on a tty Python buffers stdout, so all the progress sits in
+# the buffer and you cannot tell whether it is still running or stuck.
 print = functools.partial(print, flush=True)  # noqa: A001
 
 
@@ -56,32 +56,35 @@ def main() -> int:
     ap.add_argument(
         "--perts",
         type=Path,
-        help="標的清單 CSV。**最終階段一定要指定** —— 預設是驗證階段的 300 個",
+        help="target list CSV. **Always specify this in the final phase** -- the "
+        "default is the validation phase's 300",
     )
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument(
         "--delta-source",
         type=Path,
-        help="delta_lookup 用的 pseudo-bulk（例如 Replogle K562 gwps）",
+        help="pseudo-bulk for delta_lookup (e.g. Replogle K562 gwps)",
     )
     ap.add_argument("--shrinkage", type=float, default=1.0)
     args = ap.parse_args()
 
     contexts = [c.strip() for c in args.contexts.split(",") if c.strip()]
     gene_space = GeneSpace.official()
-    # **最終階段的 300 個標的與驗證階段不同**(2026-11-05 實測: 只重疊 129 個)。
-    # load_target_genes() 預設讀 data/reference/pert_counts.csv —— 那是驗證階段的。
-    # 不指定 --perts 就會用舊清單產生預測, 被 vcc prep 退回。
+    # **The final phase's 300 targets differ from the validation phase's** (measured 2026-11-05:
+    # only 129 overlap).
+    # load_target_genes() defaults to data/reference/pert_counts.csv, which is the validation
+    # phase's.
+    # Without --perts you generate predictions against the old list and vcc prep rejects them.
     targets = load_target_genes(args.perts) if args.perts else load_target_genes()
     if args.model == "delta_lookup":
         if args.delta_source is None:
-            raise SystemExit("delta_lookup 需要 --delta-source 指向 pseudo-bulk 檔案")
-        print(f"建 delta 查表: {args.delta_source}")
+            raise SystemExit("delta_lookup needs --delta-source pointing at a pseudo-bulk file")
+        print(f"building the delta lookup table: {args.delta_source}")
         table = build_delta_table(args.delta_source, gene_space)
         cov = table.coverage(targets)
         print(
-            f"  {len(table):,} 個擾動 | target 覆蓋 {cov['targets_covered']}/{cov['targets_total']}"
-            f" ({cov['target_fraction']:.0%}) | 基因覆蓋 {cov['genes_covered']:,}"
+            f"  {len(table):,} perts | targets {cov['targets_covered']}/{cov['targets_total']}"
+            f" ({cov['target_fraction']:.0%}) | gene coverage {cov['genes_covered']:,}"
             f"/{cov['genes_total']:,} ({cov['gene_fraction']:.0%})"
         )
         model = DeltaLookupModel(table, shrinkage=args.shrinkage, seed=args.seed)
@@ -91,7 +94,7 @@ def main() -> int:
 
     out = args.out_dir / f"{args.model}.h5ad"
     print(
-        f"模型 {model.name} | contexts {contexts} | {len(targets)} targets "
+        f"model {model.name} | contexts {contexts} | {len(targets)} targets "
         f"× {args.cells_per_pert} cells"
     )
 
@@ -101,11 +104,12 @@ def main() -> int:
             t = time.time()
             basal = sc.read_h5ad(args.data_dir / f"context_{name}.h5ad")
 
-            # context 標籤從對照檔讀, 不自己打字串 —— 標籤弄反是這裡最貴的錯誤,
-            # 而且分數不會告訴你搞錯了
+            # Read the context label from the control file, never type the string -- swapping labels
+            # is
+            # the most expensive mistake here, and the score will not tell you it happened
             label = context_label(basal)
             if label != name:
-                raise ValueError(f"context_{name}.h5ad 的標籤是 {label!r}")
+                raise ValueError(f"context_{name}.h5ad is labelled {label!r}")
 
             request = PredictionRequest(
                 context=label,
@@ -122,18 +126,18 @@ def main() -> int:
 
     stats = writer.stats
     print(f"\n{out}  {stats['file_mb']:,.0f} MB  ({time.time() - started:.0f}s)")
-    print(f"  細胞數        {stats['n_obs']:,.0f}  (上限 400,000)")
-    print(f"  stored entries {stats['stored_entries']:,.0f}  (上限 4,750,000,000)")
-    print(f"  每顆細胞       {stats['per_cell']:,.0f}  (約 13,200 為上限)")
-    print(f"  最大 library   {stats['max_library_size']:,.0f}  (上限 1,000,000)")
+    print(f"  cells          {stats['n_obs']:,.0f}  (cap 400,000)")
+    print(f"  stored entries {stats['stored_entries']:,.0f}  (cap 4,750,000,000)")
+    print(f"  per cell       {stats['per_cell']:,.0f}  (cap about 13,200)")
+    print(f"  max library    {stats['max_library_size']:,.0f}  (cap 1,000,000)")
 
     problems = check_caps(stats)
     if problems:
-        print("\n✗ 超過官方上限:")
+        print("\n✗ over the official caps:")
         for p in problems:
             print(f"    {p}")
         return 1
-    print("\n✓ 全部在上限內。下一步:")
+    print("\n✓ all within the caps. Next step:")
     print(
         f"    vcc prep {out} -g {args.data_dir}/gene_names.csv "
         f"--perts {args.data_dir}/pert_counts.csv --dry-run"

@@ -1,27 +1,27 @@
-"""逐基因的跨細胞株轉移信心。
+"""Per-gene cross-cell-line transfer confidence.
 
-## 為什麼需要
+## Why this is needed
 
-實測顯示擾動效應跨細胞株的轉移很弱（配對中位 r=0.103，見 `docs/transfer.md`），
-但**差異極大** —— `SMG5` 是 0.665。
+Measurement shows perturbation effects transfer weakly across cell lines (paired median
+r=0.103, see `docs/transfer.md`), but **the spread is enormous** -- `SMG5` is 0.665.
 
-均勻的 shrinkage 對可靠與不可靠的基因一視同仁，所以只能在
-`pds`（要完整幅度）與 `mse`（要保守）之間二選一。
-mock challenge 的掃描確認了這個取捨（見 `docs/results.md`）。
+Uniform shrinkage treats reliable and unreliable genes alike, which forces a choice between
+`pds` (wants full magnitude) and `mse` (wants to be conservative).
+A mock-challenge sweep confirmed that trade-off (see `docs/results.md`).
 
-按信心縮放就是給每個基因自己的係數：守恆的反應用完整幅度，
-不守恆的往「不變」拉。
+Scaling by confidence gives every gene its own coefficient: conserved responses keep their
+full magnitude, non-conserved ones get pulled towards "no change".
 
-## 怎麼算
+## How it is computed
 
-拿兩條細胞株上都做過的擾動（K562 × RPE1 有 1,714 個共同擾動），
-對**每個反應基因**問：
+Take the perturbations done on both cell lines (K562 x RPE1 share 1,714 perturbations) and
+ask, for **each response gene**:
 
-> 「當這些擾動在 K562 裡把這個基因往某個方向推時，
->   在 RPE1 裡也往同方向推嗎？」
+> "When these perturbations push this gene in some direction in K562,
+>   does it move the same way in RPE1?"
 
-那個相關係數就是這個基因的轉移信心。它抓的是
-「哪些下游反應在細胞類型之間守恆」，而不是「哪個擾動比較強」。
+That correlation is the gene's transfer confidence. It captures "which downstream responses
+are conserved across cell types", not "which perturbation is stronger".
 """
 
 from __future__ import annotations
@@ -37,17 +37,18 @@ from vcc.data.delta_table import build_delta_table
 
 @dataclass
 class GeneConfidence:
-    """逐基因的轉移信心，已對齊官方基因空間。"""
+    """Per-gene transfer confidence, aligned to the official gene space."""
 
     weight: np.ndarray
-    """長度 len(gene_space) 的係數。`normalize=True` 時平均為 1（可以 >1）。"""
+    """Coefficients of length len(gene_space). Mean 1 when `normalize=True` (values may exceed 1).
+    """
 
     estimated: np.ndarray
-    """布林遮罩：哪些基因是真的估出來的（其餘用中位數填補）。"""
+    """Boolean mask: which genes were actually estimated (the rest are filled with the median)."""
 
     n_shared_perturbations: int
     raw_correlation: np.ndarray
-    """未經 clip 與 power 的原始相關係數，診斷用。"""
+    """The raw correlation before clipping and the power transform, for diagnostics."""
 
     def summary(self) -> dict[str, float]:
         est = self.raw_correlation[self.estimated]
@@ -69,33 +70,35 @@ def build_gene_confidence(
     normalize: bool = True,
     min_perturbations: int = 100,
 ) -> GeneConfidence:
-    """從兩條細胞株的 pseudo-bulk 算逐基因的轉移信心。
+    """Compute per-gene transfer confidence from two cell lines' pseudo-bulk.
 
-    `power` 控制銳利度：0 等於完全不加權（退回現行行為），
-    1 是線性，>1 會更嚴厲地壓低低信心的基因。
+    `power` controls sharpness: 0 means no weighting at all (falls back to current behaviour),
+    1 is linear, and >1 punishes low-confidence genes harder.
 
-    `normalize=True`（預設）把權重縮放成**平均為 1** —— 可靠的基因 >1、
-    不可靠的 <1，但**總幅度不變**。
+    `normalize=True` (the default) rescales the weights to **mean 1** -- reliable genes above 1,
+    unreliable ones below, but **the total magnitude is unchanged**.
 
-    這件事很重要：信心的中位數只有 0.106，直接拿它當係數等於把大部分
-    log2FC 縮到十分之一，而 counts 是整數 —— 小幅度變化會被 `round()`
-    完全吃掉（實測 λ=0.3 時 pds 掉回隨機水準）。
-    我們要的是**重分配**強度，不是整體縮小。
+    This matters: the median confidence is only 0.106, so using it directly as a coefficient
+    would shrink most log2FCs to a tenth, and counts are integers -- small changes get eaten
+    entirely by `round()` (measured: at lambda=0.3, pds falls back to random). What we want is
+    to **redistribute** magnitude, not to shrink it overall.
     """
     table_a = build_delta_table(source_a, gene_space)
     table_b = build_delta_table(source_b, gene_space)
 
     shared = sorted(set(table_a.log2fc) & set(table_b.log2fc))
     if len(shared) < min_perturbations:
-        raise ValueError(f"共同擾動只有 {len(shared)} 個，不足 {min_perturbations}")
+        raise ValueError(
+            f"only {len(shared)} shared perturbations, fewer than {min_perturbations} required"
+        )
 
-    A = np.stack([table_a.log2fc[p] for p in shared])  # (擾動, 基因)
+    A = np.stack([table_a.log2fc[p] for p in shared])  # (perturbations, genes)
     B = np.stack([table_b.log2fc[p] for p in shared])
 
-    # 兩邊都真的量到的基因才有信心可言
+    # Only genes actually measured on both sides can have a confidence
     estimated = table_a.covered_genes & table_b.covered_genes
 
-    # 逐「基因」跨擾動算相關 —— 問的是「這個反應基因守不守恆」
+    # Correlate per *gene* across perturbations -- the question is "is this response gene conserved"
     a = A - A.mean(axis=0, keepdims=True)
     b = B - B.mean(axis=0, keepdims=True)
     num = (a * b).sum(axis=0)
@@ -103,12 +106,13 @@ def build_gene_confidence(
     r = np.divide(num, den, out=np.zeros_like(num), where=den > 1e-12)
     r[~estimated] = np.nan
 
-    # 負相關代表「反向」而不是「可信」—— 一律壓到 0，
-    # 官方對符號錯誤是雙倍懲罰，寧可不動
+    # A negative correlation means "inverted", not "trustworthy" -- clip it to 0.
+    # The scorer double-punishes sign errors, so we would rather predict no change.
     clipped = np.clip(np.nan_to_num(r, nan=0.0), 0.0, 1.0)
     weight = clipped**power if power != 1.0 else clipped
 
-    # 沒估到的基因用中位數填補：我們不知道，但也沒理由特別悲觀
+    # Genes we could not estimate get the median: we do not know, but no reason to be pessimistic
+    # either
     if estimated.any():
         weight[~estimated] = float(np.median(weight[estimated]))
 

@@ -1,8 +1,8 @@
-"""繪圖設定。
+"""Plotting setup.
 
-存在的理由: matplotlib 預設字型沒有中文字符, 圖表標題會變成豆腐方塊
-(`Glyph 20301 missing from font(s) Arial`)。兩台筆電是 macOS 與 Windows,
-可用字型不同, 所以按平台依序嘗試。
+Why this exists: matplotlib's default font has no CJK glyphs, so any Chinese in a figure
+title turns into tofu boxes (`Glyph 20301 missing from font(s) Arial`). The two laptops are
+macOS and Windows with different fonts available, so we try candidates in platform order.
 """
 
 from __future__ import annotations
@@ -10,14 +10,14 @@ from __future__ import annotations
 import matplotlib as mpl
 from matplotlib import font_manager
 
-# 依偏好排序。macOS 前段、Windows 中段、Linux/CI 後段。
+# In preference order: macOS first, Windows next, Linux/CI last.
 CJK_FONT_CANDIDATES = (
-    "PingFang TC",  # macOS 繁中
+    "PingFang TC",  # macOS, Traditional Chinese
     "PingFang SC",
     "Heiti TC",
     "Hiragino Sans GB",
     "Arial Unicode MS",
-    "Microsoft JhengHei",  # Windows 繁中
+    "Microsoft JhengHei",  # Windows, Traditional Chinese
     "Microsoft YaHei",
     "Noto Sans CJK TC",  # Linux
     "Noto Sans CJK SC",
@@ -27,26 +27,26 @@ CJK_FONT_CANDIDATES = (
 
 
 def available_cjk_fonts() -> list[str]:
-    """回傳這台機器上實際裝了的候選字型, 依偏好排序。"""
+    """Return the candidate fonts actually installed on this machine, in preference order."""
     installed = {f.name for f in font_manager.fontManager.ttflist}
     return [name for name in CJK_FONT_CANDIDATES if name in installed]
 
 
 def setup_matplotlib(dpi: int = 120) -> str | None:
-    """設定中文字型與常用預設值。回傳選中的字型名稱, 都找不到則回傳 None。
+    """Configure a CJK font and the usual defaults. Returns the chosen font name, or None.
 
-    找不到字型時不會 raise —— CI 的 Linux runner 通常沒有 CJK 字型,
-    但那裡本來就不畫圖。呼叫端想知道的話自己檢查回傳值。
+    Finding no font does not raise -- CI's Linux runner usually has no CJK fonts, and it does
+    not draw figures anyway. Check the return value if the caller needs to know.
     """
     found = available_cjk_fonts()
     chosen = found[0] if found else None
 
     if chosen is not None:
-        # 保留 DejaVu Sans 當後備, 中文以外的字符仍由它處理
+        # Keep DejaVu Sans as the fallback so non-CJK glyphs are still handled by it
         mpl.rcParams["font.sans-serif"] = [chosen, "DejaVu Sans"]
         mpl.rcParams["font.family"] = "sans-serif"
 
-    # 設了中文字型之後負號會變成豆腐, 這行修掉它
+    # Once a CJK font is set the minus sign renders as tofu; this line fixes that
     mpl.rcParams["axes.unicode_minus"] = False
     mpl.rcParams["figure.dpi"] = dpi
     mpl.rcParams["savefig.bbox"] = "tight"

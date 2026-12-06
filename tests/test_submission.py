@@ -1,4 +1,4 @@
-"""提交檔打包測試。全部用小的合成資料, 不碰 631 MB 的官方檔。"""
+"""Submission packaging tests. All small synthetic data; never touches the 631 MB official files."""
 
 from __future__ import annotations
 
@@ -35,11 +35,13 @@ def request_(basal: ad.AnnData, gene_space: GeneSpace, targets: list[str]) -> Pr
     )
 
 
-# ── context 標籤 ────────────────────────────────────────
+# -- Context labels -------------------------------------------
 
 
 def test_context_label_reads_from_control(basal: ad.AnnData) -> None:
-    """標籤要從對照檔讀, 不是自己打字串 —— 弄反是最貴且最隱形的錯誤。"""
+    """The label is read from the control file, not typed by hand -- swapping it is the most
+    expensive and most invisible mistake.
+    """
     tagged = basal.copy()
     tagged.obs[CONTEXT_COL] = pd.Categorical(["B"] * basal.n_obs)
     assert context_label(tagged) == "B"
@@ -54,11 +56,11 @@ def test_context_label_rejects_mixed(basal: ad.AnnData) -> None:
     mixed = basal.copy()
     half = basal.n_obs // 2
     mixed.obs[CONTEXT_COL] = pd.Categorical(["A"] * half + ["B"] * (basal.n_obs - half))
-    with pytest.raises(ValueError, match="多個 context"):
+    with pytest.raises(ValueError, match="multiple contexts"):
         context_label(mixed)
 
 
-# ── 寫檔 ────────────────────────────────────────────────
+# -- Writing the file -----------------------------------------
 
 
 def test_writes_readable_h5ad(
@@ -81,7 +83,7 @@ def test_writes_readable_h5ad(
 def test_multiple_contexts_keep_their_labels(
     tmp_path: Path, request_: PredictionRequest, gene_space: GeneSpace
 ) -> None:
-    """三個 context 併進一個檔, 每顆細胞的標籤不能串位。"""
+    """Three contexts merged into one file; no cell's label may shift position."""
     out = tmp_path / "sub.h5ad"
     pred = ControlSampleModel(seed=0).predict(request_)
     with SubmissionWriter(out, gene_space) as w:
@@ -100,7 +102,7 @@ def test_multiple_contexts_keep_their_labels(
 def test_blocks_do_not_corrupt_rows(
     tmp_path: Path, request_: PredictionRequest, gene_space: GeneSpace, monkeypatch
 ) -> None:
-    """把區塊大小調到很小, 逐塊寫出來的矩陣必須跟一次寫的完全相同。"""
+    """With a tiny block size, the block-by-block matrix must equal writing it in one go."""
     import vcc.submit.package as pkg
 
     pred = ControlSampleModel(seed=0).predict(request_)
@@ -118,7 +120,7 @@ def test_rejects_control_rows(
 ) -> None:
     pred = ControlSampleModel(seed=0).predict(request_)
     pred.obs[PERT_COL] = [CONTROL_LABEL] + list(pred.obs[PERT_COL].astype(str)[1:])
-    with pytest.raises(ValueError, match="不可含"):
+    with pytest.raises(ValueError, match="must not contain"):
         with SubmissionWriter(tmp_path / "sub.h5ad", gene_space) as w:
             w.add(pred, context="A")
 
@@ -128,7 +130,7 @@ def test_rejects_wrong_gene_order(
 ) -> None:
     pred = ControlSampleModel(seed=0).predict(request_)
     pred.var_names = sorted(pred.var_names)
-    with pytest.raises(ValueError, match="基因順序"):
+    with pytest.raises(ValueError, match="gene order"):
         with SubmissionWriter(tmp_path / "sub.h5ad", gene_space) as w:
             w.add(pred, context="A")
 
@@ -136,7 +138,7 @@ def test_rejects_wrong_gene_order(
 def test_failed_write_leaves_no_file(
     tmp_path: Path, request_: PredictionRequest, gene_space: GeneSpace
 ) -> None:
-    """半成品的提交檔比沒有檔更糟 —— 會誤上傳。"""
+    """A half-finished submission is worse than none -- it gets uploaded by mistake."""
     out = tmp_path / "sub.h5ad"
     pred = ControlSampleModel(seed=0).predict(request_)
     pred.var_names = sorted(pred.var_names)
@@ -146,7 +148,7 @@ def test_failed_write_leaves_no_file(
     assert not out.exists()
 
 
-# ── 上限檢查 ────────────────────────────────────────────
+# -- Cap checks -----------------------------------------------
 
 
 def test_check_caps_passes_clean_stats() -> None:
@@ -165,7 +167,7 @@ def test_check_caps_passes_clean_stats() -> None:
 @pytest.mark.parametrize(
     ("field", "value", "needle"),
     [
-        ("n_obs", 400_001.0, "總細胞數"),
+        ("n_obs", 400_001.0, "total cells"),
         ("stored_entries", float(MAX_STORED_ENTRIES + 1), "stored entries"),
         ("max_library_size", float(MAX_COUNTS_PER_CELL + 1), "library size"),
     ],

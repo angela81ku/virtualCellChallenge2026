@@ -7,7 +7,7 @@ on:
 
 jobs:
   test:
-    # 兩台筆電是 macOS + Windows —— CI 兩邊都跑, 路徑問題在 PR 就抓到
+    # The two laptops are macOS + Windows -- CI runs both so path bugs surface in the PR
     strategy:
       fail-fast: false
       matrix:
@@ -22,14 +22,14 @@ jobs:
           enable-cache: true
           cache-dependency-glob: "uv.lock"
 
-      # Python 版本由 .python-version 決定, 本機與 CI 完全一致
+      # The Python version comes from .python-version, identical locally and in CI
       - name: Set up Python
         run: uv python install
 
       - name: Install
         run: uv sync --all-extras --locked
 
-      # 測試只讀 data/reference/ 的小檔, 不需要 631 MB 的 h5ad
+      # Tests only read the small files in data/reference/; no 631 MB h5ad needed
       - name: Lint
         run: uv run ruff check .
 

@@ -1,216 +1,227 @@
-# 公開 Perturb-seq 資料集盤點
+# Public Perturb-seq dataset inventory
 
-> 2026-09-16 初版，**2026-09-21 大幅修訂**。目的是回答一個問題：
-> **我們要預測的 300 個 target，在哪些公開資料裡被量過？**
+> First written 2026-09-16, **substantially revised 2026-09-21**. It exists to answer one
+> question: **which public datasets have measured the 300 targets we need to predict?**
 >
-> ⚠️ 初版的兩個結論後來被我們自己的量測推翻，見
-> [「後來實際量到的」](#後來實際量到的2026-09-20)與
-> [「資料集數量不是主要槓桿」](#資料集數量不是主要槓桿)。
+> ⚠️ Two of the first version's conclusions were later refuted by our own measurements; see
+> [What we actually measured later](#what-we-actually-measured-later-2026-09-20) and
+> [Dataset count is not the main lever](#dataset-count-is-not-the-main-lever).
 
-## 結論先講
+## Conclusions first
 
-| 資料集 | 擾動基因數 | 與 300 個 target 的重疊 |
+| Dataset | Perturbed genes | Overlap with the 300 targets |
 |---|---|---|
-| Replogle **K562 genome-wide** | ~6,800（論文寫 ~9,866） | **214 / 300（71%）** ✅ |
-| Replogle K562 **essential** | 1,907 | **0 / 300（0%）** ❌ |
-| Replogle RPE1 **essential** | 2,021 | **0 / 300（0%）** ❌ |
+| Replogle **K562 genome-wide** | ~6,800 (the paper says ~9,866) | **214 / 300 (71%)** ✅ |
+| Replogle K562 **essential** | 1,907 | **0 / 300 (0%)** ❌ |
+| Replogle RPE1 **essential** | 2,021 | **0 / 300 (0%)** ❌ |
 
-**Arc 顯然刻意避開了 essential 面板。** 雙向檢查都是 0 ——
-我們的 target 沒有一個在裡面，Replogle essential 的基因也沒有一個在我們的清單裡。
+**Arc evidently avoided the essential panel deliberately.** The check comes out at 0 in both
+directions -- not one of our targets is in it, and not one Replogle essential gene is in our list.
 
-這很合理：如果 target 都落在最常用的公開資料集裡，這個比賽就退化成查表了。
+That makes sense: if the targets all sat in the most commonly used public dataset, the challenge
+would degenerate into a lookup.
 
-> Harmonizome 顯示 genome-wide 有 6,793 個基因，論文寫 ~9,866 ——
-> 它可能過濾掉了不顯著的 signature。所以**真實重疊率只會 ≥ 71%**。
+> Harmonizome shows 6,793 genes for genome-wide while the paper says ~9,866 -- it has probably
+> filtered out non-significant signatures. So the **real overlap can only be >= 71%**.
 
-**更正（2026-09-20，直接量測）**：下載 pseudo-bulk 之後實際對過，
-K562 genome-wide 是 **272 / 300（91%）**，不是 214。上表那個數字來自
-Harmonizome 的閾值化 signature，低估了。
+**Correction (2026-09-20, measured directly)**: after downloading the pseudo-bulk and comparing
+properly, K562 genome-wide is **272 / 300 (91%)**, not 214. The number in the table above comes
+from Harmonizome's thresholded signatures and underestimates it.
 
-### 對下載計畫的影響
+### What this means for the download plan
 
-- ❌ **不要下載 essential 子集**（K562 + RPE1 約 11 GB）—— 對查表完全無用
-- ✅ **要下載 K562 genome-wide**（30–50 GB）—— 250 GB 的 EBS 放得下
+- ❌ **Do not download the essential subsets** (K562 + RPE1, about 11 GB) -- completely useless
+  for a lookup table
+- ✅ **Do download K562 genome-wide** (30-50 GB) -- a 250 GB EBS volume holds it
 
-這推翻了 `infra_requirements.md` 早期「不需要 genome-wide」的說法。
+This refutes `infra_requirements.md`'s early claim that "genome-wide is unnecessary".
 
-## 怎麼查的
+## How we checked
 
-不用下載原始資料。Harmonizome 有處理好的 perturbation signature，
-每個 gene set 的名稱格式是 `<id>_<GENE>_<guides>`：
+No raw data download needed. Harmonizome has processed perturbation signatures, and each gene
+set's name is formatted `<id>_<GENE>_<guides>`:
 
 ```bash
 curl -s "https://maayanlab.cloud/Harmonizome/api/1.0/dataset/<dataset-name>" \
   | python3 -c "import json,sys; ..."
 ```
 
-Signature 本身（每個 knockdown 的 logFC 向量）也在 Harmonizome 上，
-**那正是 delta 查表需要的東西** —— 值得評估能否直接用，省下 30–50 GB 的下載。
+The signatures themselves (a logFC vector per knockdown) are also on Harmonizome, and **that is
+exactly what a delta lookup table needs** -- worth evaluating whether they can be used directly,
+saving a 30-50 GB download.
 
-## 候選資料集（`pertpy` 有內建載入器）
+## Candidate datasets (`pertpy` has built-in loaders)
 
-`pertpy.data` 共 56 個載入器。與本比賽相關的（人類、基因擾動）：
+`pertpy.data` has 56 loaders. The ones relevant here (human, genetic perturbation):
 
-| 載入器 | 細胞株 | 機制 | 備註 |
+| Loader | Cell line | Mechanism | Notes |
 |---|---|---|---|
-| `replogle_2022_k562_gwps` | K562 | **CRISPRi** | **主力**，71% 重疊 |
-| `replogle_2022_k562_essential` | K562 | CRISPRi | 0% 重疊，跳過 |
-| `replogle_2022_rpe1` | RPE1 | CRISPRi | 0% 重疊，跳過 |
-| `datlinger_2017` | **Jurkat** | CRISPR KO | context A 很可能就是 Jurkat |
-| `shifrut_2018` | CD8 T cells | CRISPR KO | 同為 T 細胞系 |
-| `frangieh_2021` | 黑色素瘤 | Perturb-CITE-seq | 750 個擾動 |
-| `papalexi_2021` | THP-1 | ECCITE-seq | 髓系 |
-| `tian_2021_crispri` | 神經元 | CRISPRi | 374 gRNA |
-| `norman_2019` | K562 | CRISPRa | 機制相反，但有雙擾動 |
-| `adamson_2016_*` | K562 | CRISPRi | UPR 相關，規模小 |
-| `dixit_2016` | K562 | CRISPR KO | 早期資料，規模小 |
+| `replogle_2022_k562_gwps` | K562 | **CRISPRi** | **the main one**, 71% overlap |
+| `replogle_2022_k562_essential` | K562 | CRISPRi | 0% overlap, skip |
+| `replogle_2022_rpe1` | RPE1 | CRISPRi | 0% overlap, skip |
+| `datlinger_2017` | **Jurkat** | CRISPR KO | context A is quite likely Jurkat |
+| `shifrut_2018` | CD8 T cells | CRISPR KO | also a T-cell lineage |
+| `frangieh_2021` | melanoma | Perturb-CITE-seq | 750 perturbations |
+| `papalexi_2021` | THP-1 | ECCITE-seq | myeloid |
+| `tian_2021_crispri` | neurons | CRISPRi | 374 gRNAs |
+| `norman_2019` | K562 | CRISPRa | the opposite mechanism, but has double perturbations |
+| `adamson_2016_*` | K562 | CRISPRi | UPR-related, small scale |
+| `dixit_2016` | K562 | CRISPR KO | early data, small scale |
 
-另有 2025 VCC 的 H1 hESC 資料集（官方明說可用）。
+There is also the 2025 VCC H1 hESC dataset (the organisers state plainly it may be used).
 
 ---
 
-## Replogle 要下載哪一份：**pseudo-bulk，不是單細胞**
+## Which Replogle file to download: **pseudo-bulk, not single-cell**
 
-Figshare 上同一篇論文有 12 個檔案。關鍵差異：
+Figshare has 12 files for the same paper. The key difference:
 
-| 檔案 | 大小 |
+| File | Size |
 |---|---|
-| `K562_gwps_raw_bulk_01.h5ad` | **0.37 GB** ← 我們要的 |
+| `K562_gwps_raw_bulk_01.h5ad` | **0.37 GB** <- the one we want |
 | `K562_gwps_raw_singlecell_01.h5ad` | 65.83 GB |
-| `K562_essential_*_bulk` | 0.08 GB（但重疊 0%，不要） |
-| `rpe1_*_bulk` | 0.10 GB（但重疊 0%，不要） |
+| `K562_essential_*_bulk` | 0.08 GB (but 0% overlap, skip) |
+| `rpe1_*_bulk` | 0.10 GB (but 0% overlap, skip) |
 
-**178 倍的差距。** delta 查表只需要「每個擾動的平均表現譜」，那就是 pseudo-bulk。
-單細胞的異質性我們用不到 —— 那可以從**目標 context 自己的對照細胞**來
-（`ControlSampleModel` 已經在做）。
+**A 178x difference.** A delta lookup table only needs "each perturbation's mean expression
+profile", which is the pseudo-bulk. We do not need the single-cell heterogeneity -- that can come
+from **the target context's own control cells** (`ControlSampleModel` already does this).
 
-→ **這一步不用開 EC2。** 357 MB 在 Mac 上就處理得完。
+→ **This step does not need EC2.** 357 MB processes fine on the Mac.
 
 ```bash
 curl -sL -o data/public/K562_gwps_raw_bulk.h5ad   https://ndownloader.figshare.com/files/35774443
 ```
 
-### 內容
+### Contents
 
 ```
-AnnData  11,258 擾動 × 8,246 基因
-obs: fold_expr (knockdown 效率), num_cells_filtered, control_expr, ...
-var: gene_name (symbol), 以 Ensembl ID 為 index
+AnnData  11,258 perturbations x 8,246 genes
+obs: fold_expr (knockdown efficiency), num_cells_filtered, control_expr, ...
+var: gene_name (symbol), indexed by Ensembl ID
 ```
 
-| 量測 | 數值 | 意義 |
+| Measurement | Value | Meaning |
 |---|---|---|
-| **擾動重疊** | **271 / 300（90%）** | 九成的 target 可以直接查表 |
-| **基因重疊** | **7,590 / 18,533（41%）** | 輸出向量只有四成能填 delta，其餘預測「不變」 |
-| knockdown 效率 | 中位 `fold_expr` **0.155** | 目標基因被打到剩 15.5%，84% 的擾動至少砍一半 |
+| **Perturbation overlap** | **271 / 300 (90%)** | nine tenths of the targets have a table entry |
+| **Gene overlap** | **7,590 / 18,533 (41%)** | only four tenths of the output vector can be filled with a delta; the rest predict "no change" |
+| Knockdown efficiency | median `fold_expr` **0.155** | the target gene is knocked down to 15.5%, and 84% of perturbations cut it at least in half |
 
-**41% 的基因覆蓋是主要限制**，但對 `pds` 影響可能不大 —— 它算的是方向，
-四成有真實訊號就足以讓 300 個擾動彼此區分。對 `nmae`/`mse` 影響較大。
+**41% gene coverage is the main limitation**, but it may not matter much for `pds` -- that
+measures direction, and four tenths with real signal is enough to tell 300 perturbations apart.
+The impact on `nmae`/`mse` is larger.
 
-Replogle 只量 K562 裡有表現的基因，所以沒涵蓋的那 10,943 個多半是低表現基因，
-在我們的 context 裡大概率也不太動。
+Replogle only measured genes expressed in K562, so the 10,943 uncovered ones are mostly
+low-expression genes, which probably do not move much in our contexts either.
 
-## Harmonizome 的 signature 不夠用（已排除）
+## Harmonizome's signatures are not good enough (ruled out)
 
-試過用 Harmonizome API 當 delta 表，省下原始資料下載。結論是不行：
+We tried using the Harmonizome API as the delta table, to save the raw data download. The
+conclusion is no:
 
-- 只有**閾值化的 ±1**，不是連續 logFC → `nmae`/`mse` 完全用不到
-- 中位數約 210 個基因（佔 18,533 的 1.1%），但變異極大 ——
-  `MTM1` 只有 1 個、`PAPOLA` 有 555 個
-- 上調/下調比例約 85:15，對 CRISPRi knockdown 而言不尋常，來源不明
+- Only **thresholded +/-1**, not continuous logFC → useless for `nmae`/`mse`
+- A median of about 210 genes (1.1% of 18,533), but with enormous variance --
+  `MTM1` has just 1 and `PAPOLA` has 555
+- The up/down ratio is about 85:15, which is unusual for a CRISPRi knockdown; the source of this
+  is unclear
 
-但這 20 分鐘不算白花：它給出了第一版的重疊率估計，而且**這是在決定
-要不要下載 30–50 GB 之前做的**。
+Those 20 minutes were not wasted though: they gave the first overlap estimate, and **this was
+done before deciding whether to download 30-50 GB**.
 
-## scPerturb（一站式的統一整理）
+## scPerturb (one-stop harmonised collection)
 
-[scPerturb](https://scperturb.org)（Zenodo `13350497`，54 個檔案、43 GB）把 44+ 個單細胞擾動資料集
-整理成統一格式。用 Zenodo API 列檔案清單即可看到全部，不用下載。
+[scPerturb](https://scperturb.org) (Zenodo `13350497`, 54 files, 43 GB) harmonises 44+
+single-cell perturbation datasets into one format. Listing the files with the Zenodo API shows
+everything without downloading.
 
-其中對我們有用的：
+The ones useful to us:
 
-| 檔案 | 細胞株 | 大小 | 與 300 target 重疊 | 用途 |
+| File | Cell line | Size | Overlap with the 300 targets | Use |
 |---|---|---|---|---|
-| `NadigOConner2024_jurkat` | **Jurkat**（= context A） | 1.29 GB | **0%**（essential 面板） | 量轉移、學守恆 |
-| `NadigOConner2024_hepg2` | HepG2 | 0.85 GB | 0% | 同上，第四條線 |
-| `ReplogleWeissman2022_K562_gwps` | K562 | 8.81 GB | 89% | 同 Figshare 那份 |
-| `JoungZhang2023_atlas` | hESC，TF **過表現** | 5.80 GB | 未查 | 方向相反，暫不用 |
+| `NadigOConner2024_jurkat` | **Jurkat** (= context A) | 1.29 GB | **0%** (essential panel) | measure transfer, learn conservation |
+| `NadigOConner2024_hepg2` | HepG2 | 0.85 GB | 0% | same, as a fourth line |
+| `ReplogleWeissman2022_K562_gwps` | K562 | 8.81 GB | 89% | the same data as on Figshare |
+| `JoungZhang2023_atlas` | hESC, TF **overexpression** | 5.80 GB | not checked | the opposite direction, not used for now |
 
-四條線的轉移矩陣見 `transfer.md`。
+The four-line transfer matrix is in `transfer.md`.
 
-## 待辦
+## To do
 
-- [ ] 對上表每個候選算 300 個 target 的重疊率（同樣用 Harmonizome 或 metadata，不必下載）
-- [x] ~~評估 Harmonizome 的 signature~~ 不夠用（閾值化的 ±1，中位僅 210 基因）
-- [x] ~~Replogle 要下載哪一份~~ **pseudo-bulk 357 MB**，不是單細胞 65.8 GB
-- [x] ~~確認 context A 是否真的是 Jurkat~~ **是**（rho 0.888）。B=HeLa、C=頭頸鱗癌。見 `context_identity.md`
-- [x] ~~Jurkat 配對資料~~ Nadig 2024 Jurkat：0% target 重疊，但可量 K562→Jurkat 轉移 = +0.089（與 RPE1 相當）
-- [ ] 找 HeLa 的 CRISPR 螢幕 —— B 的配對資料
-- [ ] 頭頸鱗癌幾乎確定沒有大規模 Perturb-seq → C 只能靠跨類型轉移
-- [x] ~~剩下的 86 個沒被 genome-wide 涵蓋的 target~~ 實際只有 28 個。CD4 蓋掉其中 27 個，
-      但加進去分數沒改善（見下）
-- [x] ~~找 HeLa 的 CRISPR 螢幕~~ 沒有公開的 genome-scale CRISPRi
-- [ ] 若拿得到 KOLF2.1J iPSC atlas 的 accession，再評估一次（先驗比 CD4 好，但不高）
+- [ ] Compute the 300-target overlap for every candidate in the table above (also via Harmonizome or metadata, no downloads needed)
+- [x] ~~Evaluate Harmonizome's signatures~~ not good enough (thresholded +/-1, a median of only 210 genes)
+- [x] ~~Which Replogle file to download~~ **pseudo-bulk, 357 MB**, not the 65.8 GB single-cell version
+- [x] ~~Confirm whether context A really is Jurkat~~ **it is** (rho 0.888). B=HeLa, C=head and neck SCC. See `context_identity.md`
+- [x] ~~Jurkat matching data~~ Nadig 2024 Jurkat: 0% target overlap, but it lets us measure K562→Jurkat transfer = +0.089 (comparable to RPE1)
+- [ ] Find a HeLa CRISPR screen -- matching data for B
+- [ ] Head and neck SCC almost certainly has no large-scale Perturb-seq → C can only rely on cross-type transfer
+- [x] ~~The 86 targets not covered by genome-wide~~ there are actually only 28. CD4 covers 27 of
+      them, but adding it did not improve the score (see below)
+- [x] ~~Find a HeLa CRISPR screen~~ no public genome-scale CRISPRi exists
+- [ ] If we can get an accession for the KOLF2.1J iPSC atlas, evaluate it again (a better prior than CD4, though not a high one)
 
-## 後來實際量到的（2026-09-20）
+## What we actually measured later (2026-09-20)
 
-### 我們的查表對官方 300 個標的其實是「單一細胞株」
+### For the official 300 targets, our lookup table is effectively a single cell line
 
-這件事到 9/20 才發現，而且它讓前面所有「多來源」的實驗失去意義：
+We only discovered this on 9/20, and it invalidates every earlier "multi-source" experiment:
 
-| 資料 | ∩ 官方 300 |
+| Data | ∩ official 300 |
 |---|---|
 | K562 gwps | **272** |
 | RPE1 / Nadig Jurkat / Nadig HepG2 | **0** |
 
-四條線的轉移矩陣、四條線共識實驗 —— 全部是在**別的**擾動上做的。
-真正要交的那 272 個標的，delta 值一直只來自 K562 一條線。
+The four-line transfer matrix and the four-line consensus experiments were all done on **other**
+perturbations. For the 272 targets we actually submit, the delta values have only ever come from
+the one K562 line.
 
-### 找到並處理了 GSE314342（CD4+ T 細胞 genome-scale CRISPRi）
+### Found and processed GSE314342 (CD4+ T cell genome-scale CRISPRi)
 
 | | |
 |---|---|
-| 規模 | 12,748 個基因 / 33.4M 細胞 / CRISPRi |
-| **∩ 官方 300** | **297**（270 個可與 K562 平均，27 個是新增覆蓋） |
-| 處理 | 94 個 Rest 檔全數成功，指派 9.29M/11.49M（80.9%） |
-| 腳本 | `scripts/11_build_cd4_table.py` |
+| Scale | 12,748 genes / 33.4M cells / CRISPRi |
+| **∩ official 300** | **297** (270 averageable with K562, 27 are new coverage) |
+| Processing | all 94 Rest files succeeded, assigning 9.29M/11.49M (80.9%) |
+| Script | `scripts/11_build_cd4_table.py` |
 
-### 但加進去之後兩個變體都被否決
+### But both variants were rejected once added
 
 |  | H1 | RPE1 |
 |---|---|---|
 | K562 only | **+0.1707** | **+0.0974** |
-| + CD4（全量合併） | +0.1626 | +0.1021 |
-| + CD4（鎖住覆蓋） | +0.1411 | +0.0898 |
+| + CD4 (full merge) | +0.1626 | +0.1021 |
+| + CD4 (pinned coverage) | +0.1411 | +0.0898 |
 
-判準是「兩個 holdout 都要改善」。第一個一升一降，第二個兩邊都降。
-詳細機制見 `decisions.md` 與 `negative_results.md`。
+The criterion is "both holdouts must improve". The first rose on one side and fell on the other;
+the second fell on both. Detailed mechanisms in `decisions.md` and `negative_results.md`.
 
-## 資料集數量不是主要槓桿
+## Dataset count is not the main lever
 
-**初版結尾引用外部分析說「六個螢幕加權平均 → rank 45，資料集數量是主要槓桿」。
-我們自己的量測推翻了這個說法。**
+**The first version closed by quoting outside analysis: "a weighted average of six screens ->
+rank 45, so dataset count is the main lever." Our own measurements refuted that.**
 
-加入一個覆蓋率更高（297 vs 272）、規模更大的獨立來源之後，分數**沒有改善**。
-原因是 `pds` 是 **panel 內排名** —— 它獎勵的是「300 個預測彼此夠不夠有區別」，
-不是「每個預測有多準」。多加一個來源讓每個估計更準，但不保證更有區別。
+After adding an independent source with higher coverage (297 vs 272) and larger scale, the score
+**did not improve**. The reason is that `pds` is a **within-panel ranking** -- it rewards "are
+the 300 predictions distinguishable from each other", not "how accurate each prediction is".
+Adding a source makes each estimate more accurate, but does not guarantee more discrimination.
 
-這跟我們在 context 適應、弱效應下限兩個實驗看到的是同一個機制
-（三次都是 `pds` 主導結果）。
+This is the same mechanism we saw in the context adaptation and weak-effect floor experiments
+(all three times, `pds` dominated the result).
 
-→ **要再投入資料之前，先問「這會增加擾動之間的區別度嗎」，而不是「這會讓估計更準嗎」。**
+→ **Before investing in more data, ask "will this increase discrimination between
+perturbations?", not "will this make the estimates more accurate?"**
 
-## 還查過但不適用的（2026-09-20 ~ 21）
+## Also investigated and inapplicable (2026-09-20 to 21)
 
-| 來源 | 為什麼不行 |
+| Source | Why not |
 |---|---|
-| `arcinstitute/Perturb-Sapiens` | 細胞激素／藥物擾動，不是 CRISPR knockdown |
-| `arcinstitute/State-Parse-Filtered` | PBMC，367 GB，擾動類型不對 |
-| **VIPerturb-seq**（bioRxiv 2026.02.12.705613） | 又是 **K562** + 10x Flex —— 不是新細胞株。我們已有 K562 gwps，再加只降技術噪音，而瓶頸是生物上的跨細胞株轉移 |
-| **KOLF2.1J iPSC atlas**（Nat Biotech 2026, `10.1038/s41587-026-03199-w`） | **最好的候選**（細胞株 + 標準 10x HT 3' 化學 + 11,739 基因），但**找不到公開下載位置**：preprint 的 Data Availability 只寫「available via P.M.」，PMID 42386990 沒有 GEO 連結，CZ CELLxGENE 393 個 collection 裡也沒有 |
-| hPSC 跨背景 CRISPRi map（Cell Genomics 2025） | 沒找到 accession |
-| trans-eQTL / GWAS / JAX QTL Viewer | 見 `negative_results.md`「新工具的過濾器」 |
+| `arcinstitute/Perturb-Sapiens` | cytokine/drug perturbations, not CRISPR knockdown |
+| `arcinstitute/State-Parse-Filtered` | PBMC, 367 GB, wrong perturbation type |
+| **VIPerturb-seq** (bioRxiv 2026.02.12.705613) | **K562** again + 10x Flex -- not a new cell line. We already have K562 gwps, and adding more only reduces technical noise, while the bottleneck is biological cross-cell-line transfer |
+| **KOLF2.1J iPSC atlas** (Nat Biotech 2026, `10.1038/s41587-026-03199-w`) | **the best candidate** (a cell line + standard 10x HT 3' chemistry + 11,739 genes), but **no public download location can be found**: the preprint's Data Availability says only "available via P.M.", PMID 42386990 has no GEO link, and it is not in any of CZ CELLxGENE's 393 collections |
+| hPSC cross-background CRISPRi map (Cell Genomics 2025) | no accession found |
+| trans-eQTL / GWAS / JAX QTL Viewer | see "the filter for new tools" in `negative_results.md` |
 
-**結論：目前沒有第二個「癌細胞株 + genome-scale CRISPRi + 公開可下載」的資料集。**
-iPSC atlas 是唯一在細胞類型與定序化學上都匹配的候選，但拿不到檔案
-（要嘛向作者索取，要嘛從有訂閱的機構讀正式版的 Data Availability）。
+**Conclusion: there is currently no second dataset that is "a cancer cell line + genome-scale
+CRISPRi + publicly downloadable".** The iPSC atlas is the only candidate matching on both cell
+type and sequencing chemistry, but the files are unobtainable (either ask the authors, or read
+the published version's Data Availability from an institution with a subscription).

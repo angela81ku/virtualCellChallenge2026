@@ -1,29 +1,35 @@
 # VCC 2026
 
-Arc Institute [Virtual Cell Challenge 2026](https://virtualcellchallenge.org/)。
+Arc Institute [Virtual Cell Challenge 2026](https://virtualcellchallenge.org/).
 
-| 日期 | 事件 |
+| Date | Event |
 |---|---|
-| 2026-08-20 | Validation set 釋出（context A/B/C）— 已下載 |
-| 2026-10-22 | **Final test set 釋出（context D/E/F）— 最終排名只看這個** |
+| 2026-08-20 | Validation set released (contexts A/B/C) — downloaded |
+| 2026-10-22 | **Final test set released (contexts D/E/F) — the final ranking only looks at this** |
 
-## 環境
+> This repository was originally written in Traditional Chinese and has been
+> translated to English in full. The Chinese originals are preserved verbatim in
+> [`zh-original/`](zh-original/ABOUT.md), for reference only.
 
-用 [uv](https://docs.astral.sh/uv/)。Python 版本由 `.python-version` 決定（3.12），
-本機與 CI 完全一致；`uv.lock` 鎖死 662 個套件的精確版本。
+## Environment
+
+We use [uv](https://docs.astral.sh/uv/). The Python version comes from
+`.python-version` (3.12) and is identical locally and in CI; `uv.lock` pins the
+exact versions of 662 packages.
 
 ```bash
 uv sync --all-extras
 ```
 
-就這一行，不用手動 activate。之後所有指令都加 `uv run` 前綴：
+That one line, with no manual activation. Prefix every later command with
+`uv run`:
 
 ```bash
 uv run pytest tests/ -q
 uv run python scripts/00_inspect_controls.py
 ```
 
-還沒裝 uv 的話（不需要 Xcode / 系統管理員權限）：
+If you do not have uv yet (no Xcode and no admin rights needed):
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh          # macOS / Linux
@@ -32,171 +38,188 @@ powershell -c "irm https://astral.sh/uv/install.ps1|iex"  # Windows
 
 ### VS Code
 
-`Cmd/Ctrl+Shift+P` → `Python: Select Interpreter` → 選 `.venv`。
+`Cmd/Ctrl+Shift+P` → `Python: Select Interpreter` → pick `.venv`.
 
-**探索用 `# %%` 格式的 .py，不要用 .ipynb** —— 見 `notebooks/01_explore_controls.py`。
-每個 `# %%` 是一個 cell，可逐格執行、圖表顯示在旁邊，但檔案是純 Python，
-git diff 乾淨、兩人改同一個檔也不會 conflict。
+**Explore with `# %%`-format .py files, not .ipynb** — see
+`notebooks/01_explore_controls.py`. Each `# %%` is a cell, so you can run cell by
+cell with figures shown alongside, but the file is plain Python: git diffs stay
+clean and two people editing the same file will not conflict.
 
-真的要用 .ipynb 的話，每台機器各跑一次讓 commit 時自動剝掉輸出：
+If you really do need .ipynb, run this once per machine so outputs are stripped
+automatically on commit:
 
 ```bash
 uv run nbstripout --install
 ```
 
-## 資料
+## Data
 
-官方 validation 檔（631 MB）放 `data/controls/`，**不進版控**：
+The official validation files (631 MB) go in `data/controls/`, **not version
+controlled**:
 
 ```
 data/controls/
 ├── context_A.h5ad     18,400 cells × 18,533 genes, raw counts
 ├── context_B.h5ad
 ├── context_C.h5ad
-├── gene_names.csv     18,533 個基因 = 官方基因空間
-├── pert_counts.csv    300 個要預測的 target gene
+├── gene_names.csv     18,533 genes = the official gene space
+├── pert_counts.csv    the 300 target genes to predict
 └── manifest.json
 ```
 
-三個小檔另外複製一份到 `data/reference/`（**有進版控**），這樣 clone 完不用下載
-631 MB 就能跑 `pytest`。
+The three small files are also copied into `data/reference/` (**which is**
+version controlled), so a fresh clone can run `pytest` without downloading
+631 MB.
 
-盤點結果與所有數字: **[`docs/data_inventory.md`](docs/data_inventory.md)**
+Inventory results and every number: **[`docs/data_inventory.md`](docs/data_inventory.md)**
 
-重跑盤點:
+To regenerate the inventory:
 
 ```bash
 python scripts/00_inspect_controls.py
 ```
 
-## 三件必須記住的事
+## Three things that must be remembered
 
-1. **基因順序是 Ensembl 註解順序，不是字母序。** 任何地方都不要 `sorted()`。
-   官方 `gene_names.csv` 就是凍結的 gene space，我們不自己造。
-2. **提交是一個 h5ad 涵蓋三個 context，360,000 × 18,533，不含對照細胞。**
-   混進 `non-targeting` 的列 → 整份退回。`.X` 是 raw counts，不可 log1p。
-3. **每個擾動的 400 顆細胞不能長一樣。** 要預測的是分佈，不是平均譜。
+1. **Gene order is Ensembl annotation order, not alphabetical.** Never `sorted()`
+   anywhere. The official `gene_names.csv` *is* the frozen gene space; we do not
+   build our own.
+2. **The submission is one h5ad covering three contexts, 360,000 × 18,533, with
+   no control cells.** A stray `non-targeting` row → the whole submission is
+   rejected. `.X` is raw counts and must not be log1p'd.
+3. **The 400 cells for a perturbation must not be identical.** What we predict is
+   a distribution, not a mean profile.
 
-## 介面契約
+## Interface contract
 
-[`src/vcc/contracts.py`](src/vcc/contracts.py) 是這個 repo 最重要的檔案。
-改它需要兩人 review。
+[`src/vcc/contracts.py`](src/vcc/contracts.py) is the most important file in this
+repository. Changing it needs review from both of us.
 
 ```bash
-pytest tests/ -q     # 9 tests, 不需要 h5ad
+pytest tests/ -q     # 9 tests, no h5ad needed
 ```
 
-## 結構
+## Layout
 
 ```
-configs/             # 資料來源、模型超參
-data/reference/      # 小的官方參考檔（有版控）
-data/controls/       # 官方 h5ad（無版控）
-docs/                # 盤點、決策紀錄、指標定義
-scripts/             # 可執行的 pipeline 步驟，編號排序
+configs/             # data sources, model hyperparameters
+data/reference/      # small official reference files (version controlled)
+data/controls/       # official h5ad (not version controlled)
+docs/                # inventory, decision log, metric definitions
+scripts/             # runnable pipeline steps, ordered by number
 src/vcc/
-├── contracts.py  ★  # 介面契約
+├── contracts.py  ★  # the interface contract
 ├── data/            # loaders, harmonize, qc
-├── models/          # baseline 與模型
+├── models/          # baselines and models
 ├── eval/            # harness, mock_split, report
-└── submit/          # cell-eval prep 打包
+└── submit/          # cell-eval prep packaging
 tests/
+zh-original/         # frozen Chinese originals (reference only)
 ```
 
-規則: `notebooks/` 不可被 `src/` import；`data/controls/` 絕不覆寫。
+Rules: `notebooks/` must not be imported by `src/`; `data/controls/` is never
+overwritten.
 
-資料路徑寫在 `configs/data.yaml`，可用環境變數 `VCC_DATA_DIR` 覆寫 ——
-兩台筆電的路徑不同不影響。
+Data paths live in `configs/data.yaml` and can be overridden with the
+`VCC_DATA_DIR` environment variable — the two laptops having different paths does
+not matter.
 
-## 工作流程
+## Workflow
 
-**沒有任何東西是自動的，只有 CI 例外。** git 全部要手動。
+**Nothing is automatic except CI.** All git steps are manual.
 
 ```
-┌─ 筆電 (編輯器) ─────────────────────┐
-│  VS Code 改程式碼                    │
-│  uv run pytest        本機快速驗證   │
-│  git push ────────────────┐          │
-└───────────────────────────│──────────┘
+┌─ Laptop (editor) ────────────────────────────┐
+│  Edit code in VS Code                        │
+│  uv run pytest        quick local check      │
+│  git push ────────────────┐                  │
+└───────────────────────────│──────────────────┘
                             ↓
-              ┌─ GitHub (唯一的真相) ─────────┐
-              │  只有程式碼。沒有資料、沒有     │
-              │  提交檔                        │
-              │  push 後自動跑 CI ← 唯一自動的 │
-              └────────────│──────────────────┘
-                           │ git pull（手動！）
+              ┌─ GitHub (the one source of truth) ───┐
+              │  Code only. No data, no              │
+              │  submission files.                   │
+              │  CI runs on push ← the only          │
+              │  automatic thing in the project      │
+              └────────────│─────────────────────────┘
+                           │ git pull (manual!)
                            ↓
-┌─ EC2 r6i.2xlarge (運算) ────────────────────┐
-│  ~/virtualCellChallenge2026/   程式碼        │
-│  /data/controls/    631 MB     官方資料      │
-│  /data/submissions/            產出          │
+┌─ EC2 r6i.2xlarge (compute) ──────────────────┐
+│  ~/virtualCellChallenge2026/   code          │
+│  /data/controls/    631 MB     official data │
+│  /data/submissions/            output        │
 │                                              │
-│  從筆電 ssh 進來下指令。筆電只是螢幕鍵盤，    │
-│  運算完全在這台                              │
+│  ssh in from the laptop to run commands.     │
+│  The laptop is only a screen and keyboard;   │
+│  all the compute happens here.               │
 └──────────────────────────│───────────────────┘
                            │ vcc submit
                            ↓
-                   Arc 的伺服器 → 排行榜
+                   Arc's servers → leaderboard
 ```
 
-### ⚠️ 在 EC2 上跑任何東西之前先 `git pull`
+### ⚠️ `git pull` before running anything on EC2
 
-最容易出事的地方：你在筆電改好推上去，但 EC2 上還是舊版。
-**跑出來的結果是舊程式碼的，而且不會有任何警告。**
+This is the easiest thing to get wrong: you edit on the laptop and push, but EC2
+is still on the old version. **The results you get are from the old code, with no
+warning whatsoever.**
 
-### EC2 上不要改程式碼
+### Do not edit code on EC2
 
-那台用的是**唯讀 deploy key**，推不上去。在上面改的東西不會回到 GitHub，
-`git pull` 或重開機就沒了。要改回筆電改。
+That machine uses a **read-only deploy key**, so it cannot push. Anything edited
+there never gets back to GitHub and is lost on the next `git pull` or reboot. Make
+changes on the laptop.
 
-（唯讀是刻意的：機器萬一被入侵，攻擊者改不了 repo。）
+(The read-only key is deliberate: if the machine is ever compromised, the attacker
+cannot modify the repository.)
 
-### 什麼東西存在哪裡
+### What lives where
 
-| | GitHub | 筆電 | EC2 |
+| | GitHub | Laptop | EC2 |
 |---|---|---|---|
-| 程式碼 | ✅ | ✅ | ✅ |
-| 官方資料 631 MB | ❌ | ✅ | ✅ |
-| 提交檔（GB 級） | ❌ | — | ✅ |
+| Code | ✅ | ✅ | ✅ |
+| Official data, 631 MB | ❌ | ✅ | ✅ |
+| Submission files (GB-scale) | ❌ | — | ✅ |
 | API token | ❌ | ❌ | ✅ |
 
-資料不進 git：太大，而且 `vcc datasets download` 4 秒就能重抓。
-**能重新產生的東西不需要版控。**
+Data stays out of git: it is too large, and `vcc datasets download` re-fetches it
+in 4 seconds. **Anything that can be regenerated does not need version control.**
 
-### 日常節奏
+### Day-to-day rhythm
 
 ```bash
-# 筆電
+# Laptop
 uv run pytest tests/ -q
 git commit -am "..." && git push
 
 # EC2
 ssh -i ~/.ssh/vcc-team.pem ubuntu@<Public IPv4 DNS>
-cd ~/virtualCellChallenge2026 && git pull        # ← 別忘了
+cd ~/virtualCellChallenge2026 && git pull        # ← do not forget this
 uv run python scripts/30_make_submission.py --data-dir /data/controls --out-dir /data/submissions
 vcc prep ... && vcc submit ...
 exit
 ```
 
-用完回 console 按 **Stop instance**（忘了關一週約 $84）。
+When you are done, go back to the console and hit **Stop instance** (forgetting
+for a week costs about $84).
 
-## 文件
+## Documents
 
-| 檔案 | 內容 |
+| File | Contents |
 |---|---|
-| [`CLAUDE.md`](CLAUDE.md) | 專案脈絡、五條紅線、查證過的提交規格 —— **接手前先讀這份** |
-| [`docs/aws_setup.md`](docs/aws_setup.md) | **建雲端機器的逐步操作** —— 從開帳號到跑完驗收 |
-| [`docs/infra_requirements.md`](docs/infra_requirements.md) | 為什麼要這些規格：64 GB RAM 的實測依據、各階段需求 |
-| [`docs/data_inventory.md`](docs/data_inventory.md) | 官方資料盤點、三個 context 的細胞系推定、六個指標 |
-| [`docs/results.md`](docs/results.md) | **每次提交的分數與分析** |
-| [`docs/negative_results.md`](docs/negative_results.md) | **七個被否決的建模想法**，每一個的機制診斷與方法論教訓 |
-| [`docs/decisions.md`](docs/decisions.md) | 每個重大決定一行，附日期與理由 |
-| [`docs/vcc2026_week1.md`](docs/vcc2026_week1.md) | 原始的第一週計畫 |
+| [`CLAUDE.md`](CLAUDE.md) | Project context, the five red lines, the verified submission spec — **read this first before picking the project up** |
+| [`docs/aws_setup.md`](docs/aws_setup.md) | **Step-by-step cloud machine setup** — from opening an account to passing acceptance checks |
+| [`docs/infra_requirements.md`](docs/infra_requirements.md) | Why these specs: the measurements behind 64 GB RAM, and the requirements per phase |
+| [`docs/data_inventory.md`](docs/data_inventory.md) | Official data inventory, the cell-line inference for the three contexts, the six metrics |
+| [`docs/results.md`](docs/results.md) | **Score and analysis for every submission** |
+| [`docs/negative_results.md`](docs/negative_results.md) | **Seven rejected modelling ideas**, each with its mechanistic diagnosis and methodological lesson |
+| [`docs/decisions.md`](docs/decisions.md) | One line per major decision, with date and reasoning |
+| [`docs/vcc2026_week1.md`](docs/vcc2026_week1.md) | The original week-one plan |
+| [`zh-original/ABOUT.md`](zh-original/ABOUT.md) | The frozen Chinese originals of every translated file |
 
-## 待辦
+## To do
 
-- [x] ~~六個官方指標~~ → `docs/data_inventory.md#評分六個指標`（pds/mse/nmae/fid/reach/jac，未加權平均）
-- [ ] 裝 `vcc` CLI，跑 `vcc skill install`，用假資料實跑一次 `vcc prep`
-- [ ] `docs/datasets.md`：盤點公開 Perturb-seq（注意 B/C 是上皮系，公開資料稀缺）
-- [ ] `eval/mock_split.py`：用公開資料造本地模擬比賽
-- [ ] 跑通第一次提交（每天只有 2 次額度，別浪費）
+- [x] ~~The six official metrics~~ → `docs/data_inventory.md#scoring-the-six-metrics` (pds/mse/nmae/fid/reach/jac, unweighted mean)
+- [ ] Install the `vcc` CLI, run `vcc skill install`, and do a real `vcc prep` run on fake data
+- [ ] `docs/datasets.md`: inventory public Perturb-seq data (note that B/C are epithelial lines, where public data is scarce)
+- [ ] `eval/mock_split.py`: build a local mock challenge from public data
+- [ ] Get a first submission all the way through (only 2 per day — do not waste them)

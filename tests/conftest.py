@@ -1,5 +1,5 @@
-"""共用 fixture。全部用小的合成資料 —— 測試不可依賴 631 MB 的官方 h5ad,
-不然 CI 跑不動、隊友 clone 完也跑不了。"""
+"""Shared fixtures. All small synthetic data -- tests must not depend on the 631 MB official
+h5ad, or CI cannot run them and neither can a teammate who just cloned."""
 
 from __future__ import annotations
 
@@ -24,10 +24,10 @@ def targets() -> list[str]:
 
 @pytest.fixture(scope="session")
 def basal(gene_space: GeneSpace) -> ad.AnnData:
-    """假的對照細胞: 600 顆, 表現量呈冪律分佈, library size 有跨度。
+    """Fake control cells: 600 of them, power-law expression, with a spread of library sizes.
 
-    刻意做得像真的 —— counts 是整數、稀疏、深度不一 —— 這樣 baseline
-    在它上面的行為才有意義。
+    Deliberately realistic -- integer counts, sparse, varying depth -- so that a baseline's
+    behaviour on them means something.
     """
     rng = np.random.default_rng(0)
     n_cells = 600

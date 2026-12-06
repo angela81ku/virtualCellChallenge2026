@@ -1,65 +1,68 @@
-"""學「擾動效應如何隨細胞株改變」, 而不是假設它守恆。
+"""Learn "how a perturbation effect changes with cell line" rather than assuming it is conserved.
 
-## 為什麼需要這個
+## Why this is needed
 
-六個「在 K562 查表上做事後調整」的想法全部失敗（見 `docs/results.md`）,
-瓶頸都是同一個數字: 跨細胞株的轉移只有 r≈0.09–0.12。
+All six ideas that "post-hoc adjust the K562 lookup table" failed (see `docs/results.md`), and
+the bottleneck was always the same number: cross-cell-line transfer is only r~0.09-0.12.
 
-那些方法的共同假設是**效應守恆** —— 把 K562 量到的 fold change 直接搬到
-目標 context。但這正是比賽說它不成立的地方:
+Their shared assumption is that **the effect is conserved** -- carry the fold change measured in
+K562 straight over to the target context. But that is exactly what the challenge says is false:
 
 > two contexts might respond differently to the same knockout,
 > **which is the point of the Challenge**
 
-## 模型
+## The model
 
-四條細胞株（K562 / RPE1 / Jurkat / HepG2）共用 ~2,000 個 essential 擾動,
-展開成 12 個有序配對。對每個基因 g, 用所有配對的資料擬合:
+The four cell lines (K562 / RPE1 / Jurkat / HepG2) share ~2,000 essential perturbations, which
+expand into 12 ordered pairs. For each gene g, fit over all pairs:
 
     effect_Y[p,g]  ≈  α_g · effect_X[p,g]
                    +  β_g · Δbase[g]
                    +  γ_g · effect_X[p,g] · Δbase[g]
                    +  δ_g
 
-其中 `Δbase[g] = baseline_Y[g] − baseline_X[g]`（log1p CPM 之差）——
-**這是 zero-shot 時唯一拿得到的 context 資訊**, 因為官方會給目標 context
-的對照細胞。
+where `Delta base[g] = baseline_Y[g] - baseline_X[g]` (difference of log1p CPM) --
+**this is the only context information available zero-shot**, because the organisers give us the
+target context's control cells.
 
-`α_g=1, β_g=γ_g=δ_g=0` 就退化成現行的「直接照抄」。這個性質有測試鎖住。
+`alpha_g=1, beta_g=gamma_g=delta_g=0` degenerates to the current "copy it straight over".
+A test locks that property.
 
-## ⚠️ 為什麼預設只用會隨擾動變動的項
+## ⚠️ Why only the perturbation-varying terms are used by default
 
-完整模型有兩個**與擾動無關**的項: `β_g·Δbase[g]` 和截距 `δ_g`。
-對同一個目標 context, 它們對每個擾動都是同一個常數, 所以會給 300 個擾動的
-效應向量加上同一大塊共同成分 —— 而 `pds` 是用 cosine 距離**互相比較**擾動,
-共同成分會讓它們彼此變像, 辨別力直接崩掉。
+The full model has two terms that are **independent of the perturbation**: `beta_g*Delta base[g]`
+and the intercept `delta_g`. For a given target context they are the same constant for every
+perturbation, so they add one large shared component to all 300 effect vectors -- and `pds`
+compares perturbations **against each other** with cosine distance, so a shared component makes
+them resemble one another and discrimination collapses outright.
 
-實測: 保留那兩項時 H1 的 `pds` 從 0.537 掉到 0.142–0.175。
+Measured: keeping those two terms drops H1's `pds` from 0.537 to 0.142-0.175.
 
-所以 `perturbation_terms_only=True`（預設）只用
+So `perturbation_terms_only=True` (the default) uses only
 
     adapted[g] = e[g] · (α_g + γ_g · Δbase[g])
 
-也就是**逐基因、隨 context 變化的縮放係數** —— 「這個基因的效應轉移到這個
-context 時剩多少」。那才是有意義的部分。
+that is, a **per-gene, context-varying scaling coefficient** -- "how much of this gene's effect
+survives the move to this context". That is the part that means something.
 
-## ⚠️ 為什麼一定要 `preserve_magnitude`
+## ⚠️ Why `preserve_magnitude` is mandatory
 
-最小平方在相關性只有 r≈0.10 時的**正確**答案是「把效應縮到約 0.1 倍」——
-實測 α 中位數 0.130、99.2% 的基因 α<0.5。但那會摧毀分數:
-`pds` 完全不看幅度, 而 counts 是整數, 均勻縮小會讓小幅度變化被 `round()`
-吃光（λ 掃描已經證實）。
+At a correlation of only r~0.10, the **correct** least-squares answer is "shrink the effect to
+about 0.1x" -- measured median alpha 0.130, with 99.2% of genes at alpha<0.5. But that destroys
+the score: `pds` ignores magnitude entirely, and counts are integers, so uniform shrinkage lets
+`round()` eat small changes (the lambda sweep already confirmed this).
 
-**模型最佳化的是 log2FC 的 MSE, 比賽問的卻是方向。** 所以
-`preserve_magnitude=True`（預設）會把適應後的效應重新正規化回原本的幅度,
-只保留模型學到的**相對**差異（哪些基因轉移得多、基線如何調節）,
-丟掉那個有害的全域縮放。
+**The model optimises MSE of log2FC, but the challenge asks about direction.** So
+`preserve_magnitude=True` (the default) renormalises the adapted effect back to its original
+magnitude, keeping only the **relative** differences the model learned (which genes transfer
+more, how the baseline modulates it) and discarding that harmful global scaling.
 
-## 逐基因而非全域
+## Per gene, not global
 
-每個基因有 12 × ~2,000 = 約 24,000 個訓練樣本、4 個參數 —— 非常充足。
-逐基因是必要的: 核心機器的反應在細胞株間守恆（α 接近 1）, 細胞類型專一的
-基因則否（α 接近 0）, 用單一組全域係數會把兩者平均掉。
+Each gene has 12 x ~2,000 = about 24,000 training samples for 4 parameters -- plenty. Per-gene
+is necessary: core machinery responses are conserved across cell lines (alpha near 1) while
+cell-type-specific genes are not (alpha near 0), and one global coefficient set would average them
+away.
 """
 
 from __future__ import annotations
@@ -70,18 +73,21 @@ import numpy as np
 
 from vcc.data.cell_lines import CellLineData
 
-N_FEATURES = 4  # effect_X, Δbase, 交互作用, 截距
+N_FEATURES = 4  # effect_X, Delta base, interaction, intercept
 
 
 @dataclass
 class ContextAdapter:
-    """逐基因的 context 適應係數。"""
+    """Per-gene context adaptation coefficients."""
 
     coefficients: np.ndarray
-    """(n_genes, 4) 依序為 α（效應）、β（基線差）、γ（交互）、δ（截距）。"""
+    """(n_genes, 4) in order: alpha (effect), beta (baseline difference), gamma (interaction), delta
+    (intercept).
+    """
 
     fitted: np.ndarray
-    """布林遮罩: 哪些基因真的擬合過。其餘退化成直接照抄。"""
+    """Boolean mask: which genes were actually fitted. The rest degenerate to copying straight over.
+    """
 
     n_pairs: int
     n_perturbations: int
@@ -105,10 +111,11 @@ class ContextAdapter:
         preserve_magnitude: bool = True,
         perturbation_terms_only: bool = True,
     ) -> np.ndarray:
-        """把來源線的效應改寫成目標 context 的效應。
+        """Rewrite a source line's effect as the target context's effect.
 
-        沒擬合到的基因原封不動 —— 沒有根據就不要亂改。
-        `preserve_magnitude` 見類別說明: 關掉會讓最小平方的全域縮放摧毀 `pds`。
+        Genes that were not fitted are left untouched -- do not change what you have no basis for.
+        For `preserve_magnitude` see the class docstring: turning it off lets least squares'
+        global scaling destroy `pds`.
         """
         delta = np.nan_to_num(base_target - base_source, nan=0.0)
         e = np.nan_to_num(effect, nan=0.0)
@@ -134,15 +141,15 @@ def fit_context_adapter(
     genes: np.ndarray,
     ridge_alpha: float = 1.0,
 ) -> ContextAdapter:
-    """用所有有序配對擬合逐基因的適應係數。
+    """Fit the per-gene adaptation coefficients over all ordered pairs.
 
-    `perturbations` 與 `genes` 要先取所有線的交集（見 `cell_lines` 的
-    `shared_perturbations` / `shared_genes`）。
+    `perturbations` and `genes` must already be intersected across all lines (see `cell_lines`'
+    `shared_perturbations` / `shared_genes`).
     """
     if len(lines) < 2:
-        raise ValueError(f"至少要兩條細胞株, 收到 {len(lines)}")
+        raise ValueError(f"at least two cell lines are required, got {len(lines)}")
     if len(perturbations) < 50:
-        raise ValueError(f"共同擾動太少: {len(perturbations)}")
+        raise ValueError(f"too few shared perturbations: {len(perturbations)}")
 
     n_genes = len(genes)
     idx = np.flatnonzero(genes)
@@ -161,20 +168,20 @@ def fit_context_adapter(
             xs.append(np.stack([e, d, e * d, np.ones_like(e)], axis=-1))
             ys.append(y)
 
-    X = np.concatenate(xs, axis=0)  # (樣本, 基因, 4)
-    Y = np.concatenate(ys, axis=0)  # (樣本, 基因)
+    X = np.concatenate(xs, axis=0)  # (samples, genes, 4)
+    Y = np.concatenate(ys, axis=0)  # (samples, genes)
     ok = np.isfinite(Y) & np.isfinite(X).all(axis=-1)
     X = np.where(ok[..., None], X, 0.0)
     Y = np.where(ok, Y, 0.0)
 
-    # 逐基因解 ridge, 全部向量化
+    # Solve ridge per gene, fully vectorised
     xtx = np.einsum("sgf,sgh->gfh", X, X)
     xty = np.einsum("sgf,sg->gf", X, Y)
     xtx += ridge_alpha * np.eye(N_FEATURES)[None, :, :]
     beta = np.linalg.solve(xtx, xty[:, :, None])[:, :, 0]
 
     coef = np.zeros((n_genes, N_FEATURES), dtype=np.float32)
-    coef[:, 0] = 1.0  # 沒擬合到的退化成直接照抄
+    coef[:, 0] = 1.0  # genes that were not fitted degenerate to copying straight over
     fitted = np.zeros(n_genes, dtype=bool)
     enough = ok.sum(axis=0) >= 50
     coef[idx[enough]] = beta[enough].astype(np.float32)

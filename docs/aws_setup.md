@@ -1,112 +1,125 @@
-# AWS 環境建置（第一週）
+# AWS environment setup (week one)
 
-> 目標：一台 64 GB RAM 的機器 + 一顆不會消失的磁碟，能跑完 `vcc prep` 並送出提交。
+> Goal: one machine with 64 GB of RAM plus a disk that will not disappear, able to run
+> `vcc prep` through to a submission.
 >
-> **先用 console 手動建，不要先寫 Terraform。** 理由見
-> [`decisions.md`](decisions.md)（2026-09-15 那條）。
+> **Build it by hand in the console first; do not start with Terraform.** Reasoning in
+> [`decisions.md`](decisions.md) (the 2026-09-15 entry).
 >
-> AWS console 的畫面配置偶爾會改，所以下面用**功能名稱**描述而不是「點左上角第三個」。
+> The AWS console's layout changes occasionally, so the steps below name **features** rather
+> than saying "click the third thing in the top left".
 
 ---
 
-## 0. 開始之前
+## 0. Before you start
 
-需要：信用卡、一個 email、大約兩小時。
+You need: a credit card, an email address, and about two hours.
 
-**兩個人不要各開一個帳號。** 開一個，另一人用 IAM user 登入
-（Console → IAM → Users → Create user，給 `AdministratorAccess`）。
-兩個帳號會變成兩份磁碟、兩份資料、兩張帳單。
+**Do not open one account each.** Open one, and the other person signs in with an IAM user
+(Console → IAM → Users → Create user, granting `AdministratorAccess`).
+Two accounts become two disks, two copies of the data and two bills.
 
 ---
 
-## 1. 帳號與 billing alarm ⏱️ 20 分鐘
+## 1. Account and billing alarm ⏱️ 20 minutes
 
-### 1.1 開帳號
+### 1.1 Open the account
 
-[aws.amazon.com](https://aws.amazon.com) → Create an AWS Account。
+[aws.amazon.com](https://aws.amazon.com) → Create an AWS Account.
 
-**方案選 Paid，不要選 Free。** 兩邊都給 $200 credits，差別在 Free 方案
-「Access to all AWS services and features」是 ✗ —— `r6i`（記憶體最佳化）與
-`g5`（GPU）很可能不在它的 select services 裡，而 `t` 系列沒有 64 GB 的選項。
-而且六週預估 $150–250 本來就會超過 $200 credits，Free 方案跨過門檻會停止服務
-**甚至自動關閉帳號**。11 月 3 日跑最後一次提交時被鎖是無法挽回的。
+**Choose the Paid plan, not Free.** Both give $200 of credits; the difference is that on Free,
+"Access to all AWS services and features" is ✗ -- `r6i` (memory-optimised) and `g5` (GPU) are
+quite likely not in its select services, and the `t` family has no 64 GB option. On top of that,
+the six-week estimate of $150-250 will exceed $200 of credits anyway, and on the Free plan
+crossing the threshold stops service **or even closes the account automatically**. Being locked
+out while running the final submission on 3 November is unrecoverable.
 
-選 Paid 不代表多花錢 —— credits 照拿，實際自付大概 $0–50。
-成本控制靠的是下一步的預算提醒，不是方案。
+Choosing Paid does not mean spending more -- you still get the credits, and actual out-of-pocket
+cost is roughly $0-50. Cost control comes from the budget alerts in the next step, not from the
+plan.
 
-### 1.2 建預算與提醒
+### 1.2 Create a budget and alerts
 
-左側 **Budgets and Planning → Budgets** → Create budget。
+In the left nav, **Budgets and Planning → Budgets** → Create budget.
 
-> 不要用 CloudWatch billing alarm（舊做法）。AWS Budgets 不需要先去
-> Billing preferences 開啟什麼、不用管區域，而且能對**預測金額**示警 ——
-> 在真的花掉之前就提醒。
+> Do not use a CloudWatch billing alarm (the old approach). AWS Budgets does not require
+> enabling anything in Billing preferences first, does not care about regions, and can alert on
+> the **forecast** amount -- warning you before the money is actually spent.
 
-| 欄位 | 值 |
+| Field | Value |
 |---|---|
 | Budget type | **Cost budget** |
 | Period | Monthly |
 | Budget amount | **300** USD |
 
-在 **Alert thresholds** 加兩條（同一個 budget 可以設多個門檻，不用建兩個）：
+Add two entries under **Alert thresholds** (one budget can have several thresholds; you do not
+need two budgets):
 
-| 條件 | 等於 | 意思 |
+| Condition | Equals | Meaning |
 |---|---|---|
-| Actual cost > **33%** | $100 | 注意：花得比預期快 |
-| Actual cost > **100%** | $300 | 警告：現在就去關機器 |
+| Actual cost > **33%** | $100 | Heads up: spending faster than expected |
+| Actual cost > **100%** | $300 | Warning: go and stop the machine now |
 
-有興趣再加第三條 `Forecasted cost > 100%` —— 照目前速度**將會**超過時就提醒，
-比事後才知道有用。
+If you like, add a third, `Forecasted cost > 100%` -- it warns when the current rate **will**
+exceed the budget, which is more useful than finding out afterwards.
 
-⚠️ **記得去收信箱點確認連結** —— 沒確認的訂閱不會發信，等於沒設。
+⚠️ **Remember to click the confirmation link in your inbox** -- an unconfirmed subscription
+sends no mail, which is the same as not setting it up.
 
-## 2. 送配額申請 ⏱️ 10 分鐘（然後等）
+## 2. Send the quota requests ⏱️ 10 minutes (then wait)
 
-**這步跟建機器無關，但要最先做，因為要等審核。**
+**This step has nothing to do with building the machine, but do it first, because it involves
+waiting for review.**
 
-最上方搜尋框打 `Service Quotas` → 左側 **AWS services** → 搜尋 `EC2`
-→ **Amazon Elastic Compute Cloud (Amazon EC2)**。
+Type `Service Quotas` in the search bar at the top → **AWS services** in the left nav → search
+`EC2` → **Amazon Elastic Compute Cloud (Amazon EC2)**.
 
-⚠️ **EC2 配額是分區域的。** Billing 頁面右上角顯示的是 `Global`，但進到
-Service Quotas 之後**要先把區域切到 `us-east-1`（N. Virginia）再送申請** ——
-在別的區域申請，到 `us-east-1` 開機器時一樣會被擋。之後建 EBS、開 EC2 也都要同一區。
+⚠️ **EC2 quotas are per region.** The Billing page's top right shows `Global`, but once you are
+in Service Quotas you **must switch the region to `us-east-1` (N. Virginia) before sending the
+request** -- requesting it in another region still blocks you when you start a machine in
+`us-east-1`. Creating the EBS volume and launching EC2 later must use the same region.
 
-### 2.1 標準機型配額（`r6i.2xlarge` 需要）
+### 2.1 Standard instance quota (needed for `r6i.2xlarge`)
 
-搜尋 **`Running On-Demand Standard (A, C, D, H, I, M, R, T, Z) instances`**。
+Search **`Running On-Demand Standard (A, C, D, H, I, M, R, T, Z) instances`**.
 
-⚠️ **新帳號的預設常常只有 5 vCPU。`r6i.2xlarge` 是 8 vCPU，會直接開不起來。**
+⚠️ **A new account often defaults to only 5 vCPUs. `r6i.2xlarge` is 8 vCPUs and simply will not
+start.**
 
-看目前的 Applied quota value，**小於 16 就按 Request increase**，申請 **16**。
-（16 = 一台 8 vCPU 還有餘裕，不用一次要太多，要太多反而容易被退。）
+Look at the current Applied quota value and **press Request increase if it is below 16**, asking
+for **16**. (16 = one 8 vCPU machine with room to spare; do not ask for too much at once, as
+over-asking tends to get refused.)
 
-這個通常幾小時到一天，核准會寄 email，不用一直盯著。
+This usually takes a few hours to a day, with an email on approval -- no need to watch it.
 
-### 2.2 GPU 配額（就算還不確定要不要用）
+### 2.2 GPU quota (even if you are not sure you will use it)
 
-搜尋 **`Running On-Demand G and VT instances`**，申請 **8 vCPU**（`g5.2xlarge` 的大小）。
+Search **`Running On-Demand G and VT instances`** and request **8 vCPUs** (the size of a
+`g5.2xlarge`).
 
-> 就算最後不用 GPU，申請的成本是零。但新帳號預設是 **0**，審核可能好幾天甚至被拒 ——
-> 十月底才發現卡住，離 11/5 截止只剩一週。
+> Even if we never use a GPU, requesting costs nothing. But a new account defaults to **0**, and
+> review can take days or be refused -- discovering you are stuck in late October leaves a week
+> before the 11/5 deadline.
 >
-> **從 0 開始申請 GPU 有時會被退或要求說明用途。** 被退的話直接在那個 support case
-> 回覆，說明是單細胞擾動預測的機器學習研究（Arc Institute Virtual Cell Challenge），
-> 通常就會過。記得把 case 編號留著。
+> **Requesting GPU from 0 is sometimes refused or asked to justify the use case.** If refused,
+> reply in that support case explaining it is machine-learning research on single-cell
+> perturbation prediction (the Arc Institute Virtual Cell Challenge), which usually gets it
+> approved. Keep the case number.
 
-**兩個都送完就可以繼續下一步，不用等。** 標準配額下來之前機器開不起來，
-但前置設定可以先做完。
+**Once both are sent you can continue to the next step without waiting.** The machine cannot
+start before the standard quota arrives, but all the preparatory setup can be finished first.
 
 ---
 
-## 3. Key pair ⏱️ 5 分鐘
+## 3. Key pair ⏱️ 5 minutes
 
 EC2 → Network & Security → **Key Pairs** → Create key pair
 
-- Name：`vcc-team`
-- Type：**ED25519**
-- Format：**.pem**
+- Name: `vcc-team`
+- Type: **ED25519**
+- Format: **.pem**
 
-瀏覽器會下載 `vcc-team.pem`，**只會下載這一次**。
+The browser downloads `vcc-team.pem`, and **it downloads only once**.
 
 ```bash
 mkdir -p ~/.ssh
@@ -114,94 +127,98 @@ mv ~/Downloads/vcc-team.pem ~/.ssh/
 chmod 400 ~/.ssh/vcc-team.pem
 ```
 
-`chmod 400` 不做的話 SSH 會拒絕使用這把金鑰。
+Without `chmod 400`, SSH refuses to use the key.
 
-把這個檔案安全地給隊友（**不要用 email 或 Slack，也絕對不要進 git**）。
+Get the file to your teammate securely (**not by email or Slack, and absolutely never in git**).
 
 ---
 
-## 4. Security group ⏱️ 5 分鐘
+## 4. Security group ⏱️ 5 minutes
 
 EC2 → Network & Security → **Security Groups** → Create security group
 
-- Name：`vcc-ssh`
-- VPC：**留預設的那個**（不要自己建 VPC）
+- Name: `vcc-ssh`
+- VPC: **leave the default one** (do not create your own VPC)
 
-Inbound rules → Add rule：
+Inbound rules → Add rule:
 
-| Type | Source | 說明 |
+| Type | Source | Note |
 |---|---|---|
-| SSH (22) | **My IP** | 只開給你目前的 IP |
+| SSH (22) | **My IP** | open only to your current IP |
 
-⚠️ **不要選 `0.0.0.0/0`（Anywhere）。** 那等於把 SSH 開給全世界，
-幾分鐘內就會開始被掃描嘗試登入。
+⚠️ **Do not choose `0.0.0.0/0` (Anywhere).** That opens SSH to the whole world, and scanning
+login attempts start within minutes.
 
-> 家裡的 IP 會變（重開數據機、換咖啡廳）。連不上時回來把 My IP 重按一次即可。
-> 隊友在不同地點，就再加一條他的 IP。
+> A home IP changes (restarting the modem, moving to a different cafe). When you cannot connect,
+> come back and press My IP again. If your teammate is elsewhere, add a second rule for their IP.
 
-Outbound 留預設（全開）—— 機器要能下載套件和資料。
+Leave Outbound at the default (fully open) -- the machine needs to download packages and data.
 
 ---
 
-## 5. EBS 資料磁碟 ⏱️ 5 分鐘
+## 5. EBS data volume ⏱️ 5 minutes
 
 EC2 → Elastic Block Store → **Volumes** → Create volume
 
-| 欄位 | 值 |
+| Field | Value |
 |---|---|
 | Type | **gp3** |
 | Size | **250 GiB** |
-| Availability Zone | **記下這個值**，例如 `us-east-1a` |
+| Availability Zone | **write this down**, e.g. `us-east-1a` |
 | Tags | Name = `vcc-data` |
 
-⚠️ **Availability Zone 要記下來。** 下一步開 EC2 時必須選**同一個 AZ**，
-不同 AZ 的磁碟接不上機器，而且事後不能改。
+⚠️ **Note the Availability Zone.** When launching EC2 in the next step you must pick **the same
+AZ**; a volume in a different AZ cannot attach to the machine, and it cannot be changed
+afterwards.
 
-> 這顆是**資料磁碟**，跟機器的系統碟分開。機器可以砍掉重建，這顆留著。
-> 這就是「換機型不用搬檔案」的實作方式。
+> This is the **data volume**, separate from the machine's root disk. The machine can be deleted
+> and rebuilt; this volume stays. That is how "change instance type without moving files" is
+> actually implemented.
 
 ---
 
-## 6. EC2 機器 ⏱️ 10 分鐘
+## 6. The EC2 machine ⏱️ 10 minutes
 
 EC2 → Instances → **Launch instances**
 
-| 欄位 | 值 |
+| Field | Value |
 |---|---|
 | Name | `vcc-workstation` |
-| AMI | **Ubuntu Server 24.04 LTS**（64-bit x86） |
-| Instance type | **`r6i.2xlarge`**（8 vCPU / 64 GiB） |
+| AMI | **Ubuntu Server 24.04 LTS** (64-bit x86) |
+| Instance type | **`r6i.2xlarge`** (8 vCPU / 64 GiB) |
 | Key pair | `vcc-team` |
-| Security group | 選既有的 **`vcc-ssh`** |
-| Root volume | **60 GiB** gp3（預設 8 GiB 太小，套件和快取會塞爆） |
-| Subnet | **選在 `vcc-data` 的同一個 AZ** |
+| Security group | select the existing **`vcc-ssh`** |
+| Root volume | **60 GiB** gp3 (the default 8 GiB is too small; packages and caches fill it) |
+| Subnet | **pick the same AZ as `vcc-data`** |
 
-⚠️ **不要**在這裡順手加第二顆磁碟 —— 那樣建出來的磁碟預設會跟著機器一起被刪。
-我們要的是獨立存在的那顆，下一步手動接。
+⚠️ **Do not** casually add a second volume here -- a volume created that way defaults to being
+deleted along with the machine. We want the independently existing one, attached manually in the
+next step.
 
-Launch。
+Launch.
 
-### 6.1 接上資料磁碟
+### 6.1 Attach the data volume
 
-EC2 → Volumes → 選 `vcc-data` → Actions → **Attach volume**
-→ Instance 選 `vcc-workstation` → Device name 填 `/dev/sdf`。
+EC2 → Volumes → select `vcc-data` → Actions → **Attach volume**
+→ pick `vcc-workstation` as the Instance → enter `/dev/sdf` as the Device name.
 
-### 6.2 SSH 進去
+### 6.2 SSH in
 
-Instances → 選機器 → 複製 **Public IPv4 DNS**：
+Instances → select the machine → copy the **Public IPv4 DNS**:
 
 ```bash
-ssh -i ~/.ssh/vcc-team.pem ubuntu@<貼上 Public IPv4 DNS>
+ssh -i ~/.ssh/vcc-team.pem ubuntu@<paste the Public IPv4 DNS>
 ```
 
-⚠️ **每次 stop/start，public IP 都會變。** 每次連線前回 console 看一次。
-（覺得煩可以配 Elastic IP，但機器停著時那個 IP 要收費，先不用。）
+⚠️ **The public IP changes on every stop/start.** Check the console before each connection.
+(An Elastic IP avoids this, but that IP is charged while the machine is stopped, so skip it for
+now.)
 
 ---
 
-## 7. 機器上的設定 ⏱️ 15 分鐘
+## 7. Setup on the machine ⏱️ 15 minutes
 
-repo 裡有腳本，照跑即可：
+The repo has a script; just run it:
 
 ```bash
 sudo apt-get update && sudo apt-get install -y git
@@ -210,79 +227,86 @@ cd virtualCellChallenge2026
 bash scripts/cloud_setup.sh
 ```
 
-透過 `ssh host '...'` 非互動執行時沒有 tty，格式化前的確認會卡住。
-先自己用 `lsblk` 確認過是哪一顆之後，用 `VCC_ASSUME_YES=1 bash scripts/cloud_setup.sh` 跳過。
+Run non-interactively via `ssh host '...'` there is no tty, so the pre-format confirmation hangs.
+Check which disk it is yourself with `lsblk` first, then skip the prompt with
+`VCC_ASSUME_YES=1 bash scripts/cloud_setup.sh`.
 
-> ⚠️ `r6i` 是 Nitro 機型，磁碟實際會叫 **`/dev/nvme1n1`**，跟 attach 時填的
-> `/dev/sdf` 完全不同。腳本是自動偵測的，不受影響。
+> ⚠️ `r6i` is a Nitro instance type, so the disk is actually called **`/dev/nvme1n1`**, nothing
+> like the `/dev/sdf` you entered when attaching. The script detects this automatically and is
+> unaffected.
 
-腳本做的事：格式化並掛載資料磁碟（**只在第一次，已有檔案系統時絕不重格**）、
-寫進 `/etc/fstab` 讓重開機自動掛載、裝 `uv`、建環境、裝 `vcc-cli`。
+What the script does: formats and mounts the data volume (**only the first time; it never
+reformats when a filesystem is already there**), writes `/etc/fstab` so it mounts automatically
+on reboot, installs `uv`, builds the environment, and installs `vcc-cli`.
 
-跑完照著它印出的下一步走。
+When it finishes, follow the next steps it prints.
 
 ---
 
-## 8. 驗收 ⏱️ 30 分鐘（多數是等）
+## 8. Acceptance ⏱️ 30 minutes (mostly waiting)
 
 ```bash
-uv run pytest tests/ -q                          # 應為 58 passed
-vcc login --token-stdin                          # API key 從 portal → Account → Credentials
-vcc datasets download controls -d $VCC_DATA_DIR  # 約 631 MB
-uv run python scripts/00_inspect_controls.py     # 盤點，驗證資料完整
-uv run python scripts/30_make_submission.py      # 約 16 分鐘
+uv run pytest tests/ -q                          # expect 58 passed
+vcc login --token-stdin                          # API key from portal -> Account -> Credentials
+vcc datasets download controls -d $VCC_DATA_DIR  # about 631 MB
+uv run python scripts/00_inspect_controls.py     # inventory, verifying the data is intact
+uv run python scripts/30_make_submission.py      # about 16 minutes
 vcc prep submissions/control_sample.h5ad \
     -g $VCC_DATA_DIR/gene_names.csv \
     --perts $VCC_DATA_DIR/pert_counts.csv --dry-run
 ```
 
-**最後一步不再出現 RAM 警告，就代表這台機器合格。**
+**When the last step stops printing the RAM warning, the machine is good to go.**
 
-在 M1 上它會說 `may need about 22 GiB of RAM, more than the ~8 GiB on this machine`；
-在 64 GB 的機器上這段應該消失。
+On the M1 it says `may need about 22 GiB of RAM, more than the ~8 GiB on this machine`; on the
+64 GB machine that passage should disappear.
 
 ---
 
-## 9. 日常使用
+## 9. Day-to-day use
 
-### 不用的時候一定要停
+### Always stop it when not in use
 
 EC2 → Instances → Instance state → **Stop instance**
 
-- **Stop**：停止計算費用，磁碟保留，資料都在 ✅
-- **Terminate**：機器和系統碟都刪掉。`vcc-data` 是獨立的所以會留著，但**不要養成習慣**
+- **Stop**: compute charges end, the disks stay, the data is all there ✅
+- **Terminate**: the machine and root disk are deleted. `vcc-data` is independent so it
+  survives, but **do not make a habit of this**
 
-一台 `r6i.2xlarge` 忘了關一週 ≈ **$84**。停掉之後只付 EBS 的錢（250 GB 約 $20/月）。
+One `r6i.2xlarge` left running for a forgotten week is about **$84**. Once stopped you only pay
+for EBS (250 GB is about $20/month).
 
-### 換機型（之後要 GPU 時）
+### Changing instance type (when you need a GPU later)
 
 1. Stop instance
-2. Actions → Instance settings → **Change instance type** → 選 `g5.2xlarge`
+2. Actions → Instance settings → **Change instance type** → pick `g5.2xlarge`
 3. Start
 
-**磁碟不動、環境不動、資料不動。** 這就是這套架構的重點。
+**The disk is untouched, the environment is untouched, the data is untouched.** That is the whole
+point of this architecture.
 
 ---
 
-## 10. 之後：改寫成 Terraform
+## 10. Later: rewrite it in Terraform
 
-等這台機器確定能跑，再把它用 Terraform 重寫一遍，然後 `destroy` + `apply`
-驗證能重建出一模一樣的結果。
+Once this machine definitely works, rewrite it in Terraform, then `destroy` + `apply` to verify
+it rebuilds exactly the same result.
 
-**對著一個你已經理解的目標寫，比對著文件猜快得多**，而且過程中專案沒有被擋住。
+**Writing against a target you already understand is far faster than guessing against
+documentation**, and the project is not blocked meanwhile.
 
-`scripts/cloud_setup.sh` 和這份文件就是規格書。
+`scripts/cloud_setup.sh` and this document *are* the specification.
 
 ---
 
-## 常見卡點
+## Common sticking points
 
-| 症狀 | 原因 |
+| Symptom | Cause |
 |---|---|
-| 開機時說 vCPU limit exceeded | 標準機型配額還沒下來（步驟 2.1） |
-| SSH 逾時沒反應 | IP 變了，或 security group 的 My IP 過期 |
-| `Permission denied (publickey)` | `.pem` 沒 `chmod 400`，或使用者打錯（Ubuntu AMI 是 `ubuntu` 不是 `ec2-user`） |
-| 磁碟接不上 | AZ 不一樣（步驟 5 的警告） |
-| 重開機後 `/data` 不見了 | `/etc/fstab` 沒寫（`cloud_setup.sh` 會處理） |
-| 預算提醒沒發信 | 確認信沒點 |
-| 配額申請了還是開不起來 | 申請時的區域跟開機器的區域不同（步驟 2 的警告） |
+| vCPU limit exceeded on launch | the standard instance quota has not arrived yet (step 2.1) |
+| SSH times out with no response | the IP changed, or the security group's My IP has gone stale |
+| `Permission denied (publickey)` | the `.pem` has no `chmod 400`, or the wrong user (the Ubuntu AMI uses `ubuntu`, not `ec2-user`) |
+| The volume will not attach | the AZ does not match (the warning in step 5) |
+| `/data` is gone after a reboot | `/etc/fstab` was not written (`cloud_setup.sh` handles this) |
+| Budget alerts send no mail | the confirmation link was not clicked |
+| Quota requested but it still will not launch | the request's region differs from the machine's region (the warning in step 2) |

@@ -1,31 +1,34 @@
 #!/usr/bin/env python3
-"""STATE 的架構比我們的查表好嗎？
+"""Is STATE's architecture better than our lookup table?
 
-**這支只回答架構問題, 不回答可用性問題。** Arc 的預訓練 checkpoint
-(`arcinstitute/ST-HVG-Replogle`) 用 `pert_rep: onehot`, 詞彙表是 2,024 個
-Replogle essential 基因 —— 與官方 300 個標的**零重疊**, 所以它不能用來提交。
-它能做的是在我們的 RPE1 mock 上跟 `delta_lookup` 並排, 回答「值不值得自己訓練」。
+**This script answers the architecture question only, not the usability question.** Arc's
+pretrained checkpoint (`arcinstitute/ST-HVG-Replogle`) uses `pert_rep: onehot` with a vocabulary
+of 2,024 Replogle essential genes -- **zero overlap** with the official 300 targets, so it cannot
+be used to submit. What it can do is sit next to `delta_lookup` on our RPE1 mock and answer
+"is it worth training our own".
 
-比較是對等的:
+The comparison is like for like:
 
-  delta_lookup      來源 = K562 gwps          沒看過 RPE1
-  STATE zeroshot/rpe1  訓練 = K562+Jurkat+HepG2   RPE1 整條 holdout
+  delta_lookup         source = K562 gwps          never saw RPE1
+  STATE zeroshot/rpe1  trained on K562+Jurkat+HepG2  RPE1 held out entirely
 
-兩邊都沒看過 RPE1, 都有 K562。同一個 panel、同一批對照細胞、同一個官方計分器。
+Neither has seen RPE1 and both have K562. Same panel, same control cells, same official scorer.
 
-## 兩個要記住的不對等
+## Two asymmetries to keep in mind
 
-1. **STATE 只輸出 2,000 個 HVG**(`output_space: gene`), 其餘 16,533 個基因
-   用對照值填。這是**保守下界** —— 自己訓練時可設 `output_space: all`。
-2. 2,000 個 HVG 裡只有 **1,877** 在官方基因空間內。另外 123 個在輸入端補 0、
-   在輸出端丟掉。這不是我們偷懶 —— 真實比賽只給官方 18,533 維的對照細胞,
-   那 123 個本來就拿不到。所以這正是**真實條件**。
+1. **STATE only outputs 2,000 HVGs** (`output_space: gene`); the other 16,533 genes are filled
+   with control values. This is a **conservative lower bound** -- training our own we could set
+   `output_space: all`.
+2. Only **1,877** of those 2,000 HVGs are inside the official gene space. The other 123 are padded
+   with 0 on input and dropped on output. That is not us being lazy -- the real challenge only
+   gives control cells in the official 18,533 dimensions, so those 123 are unavailable anyway.
+   This is therefore exactly the **real condition**.
 
     uv run python scripts/10_state_benchmark.py \
         --holdout /data/public/rpe1_raw_singlecell.h5ad \
         --model-dir /data/state/zeroshot_rpe1
 
-⚠️ 需要 GPU 機器與 arc-state。
+⚠️ Needs a GPU machine and arc-state.
 """
 
 from __future__ import annotations
@@ -53,7 +56,7 @@ build_mock = import_module("04_mock_challenge").build_mock
 
 
 def load_vocab(model_dir: Path) -> tuple[list[str], set[str]]:
-    """模型認得的 2,000 個 HVG（有序）與 2,024 個擾動。"""
+    """The 2,000 HVGs the model knows (ordered) and its 2,024 perturbations."""
     import torch
 
     with (model_dir / "var_dims.pkl").open("rb") as handle:
@@ -66,10 +69,10 @@ def load_vocab(model_dir: Path) -> tuple[list[str], set[str]]:
 
 
 def to_hvg(counts: sparse.csr_matrix, gene_space: GeneSpace, hvg: list[str]) -> np.ndarray:
-    """counts -> normalize_total -> log1p -> 取 HVG（模型的順序）。
+    """counts -> normalize_total -> log1p -> take the HVGs (in the model's order).
 
-    照 `state tx preprocess_train` 的做法（`_preprocess_train.py:46-55`）:
-    `sc.pp.normalize_total` 不給 target_sum 時用**每顆細胞 count 總和的中位數**。
+    Follows what `state tx preprocess_train` does (`_preprocess_train.py:46-55`):
+    without a target_sum, `sc.pp.normalize_total` uses **the median of per-cell count totals**.
     """
     totals = np.asarray(counts.sum(axis=1)).ravel()
     target = float(np.median(totals[totals > 0]))
@@ -92,7 +95,9 @@ def main() -> int:
     ap.add_argument("--n-targets", type=int, default=60)
     ap.add_argument("--cells-per-target", type=int, default=150)
     ap.add_argument("--n-control", type=int, default=4000)
-    ap.add_argument("--cell-line", default="rpe1", help="要跟 cell_type_onehot_map 裡的字串一致")
+    ap.add_argument(
+        "--cell-line", default="rpe1", help="must match the string in cell_type_onehot_map"
+    )
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--workdir", type=Path, default=None)
     args = ap.parse_args()
@@ -101,11 +106,11 @@ def main() -> int:
     work.mkdir(parents=True, exist_ok=True)
     gene_space = GeneSpace.official()
     hvg, vocab = load_vocab(args.model_dir)
-    print(f"模型詞彙: {len(hvg)} 個 HVG / {len(vocab)} 個擾動")
+    print(f"model vocabulary: {len(hvg)} HVGs / {len(vocab)} perturbations")
 
     table = build_delta_table(args.k562, gene_space)
     shared = sorted(set(table.log2fc) & vocab)
-    print(f"查表 ∩ 模型詞彙 = {len(shared):,} 個擾動（panel 只能從這裡挑，才公平）")
+    print(f"table ∩ model vocabulary = {len(shared):,} perturbations (panel must come from here)")
 
     request, truth = build_mock(
         args.holdout,
@@ -118,7 +123,7 @@ def main() -> int:
     )
     targets = list(request.targets)
 
-    # ── STATE 的輸入 ──────────────────────────────────────
+    # ── STATE's input ─────────────────────────────────────
     basal = sparse.csr_matrix(request.basal.X)
     rng = np.random.default_rng(args.seed + 7_000_003)
     pick = {
@@ -133,7 +138,10 @@ def main() -> int:
     ] * n_ctrl
     block = basal[rows]
     X_hvg, target_sum, hvg_cols, space_cols = to_hvg(block, gene_space, hvg)
-    print(f"HVG 對齊: {len(hvg_cols)}/{len(hvg)} 在官方基因空間內（其餘輸入補 0、輸出丟掉）")
+    print(
+        f"HVG alignment: {len(hvg_cols)}/{len(hvg)} inside the official gene space "
+        "(the rest padded with 0 on input, dropped on output)"
+    )
 
     lib = np.asarray(block.sum(axis=1)).ravel()
     state_in = ad.AnnData(
@@ -149,15 +157,16 @@ def main() -> int:
         var=pd.DataFrame(index=hvg),
     )
     state_in.obsm["X_hvg"] = X_hvg
-    # anndata 預設拒絕寫 pandas 的 ArrowStringArray 索引, 而 infer 會把我們的
-    # obs 原樣寫出去 —— 不強制成 object dtype 的話推論跑完才在寫檔那步炸掉。
+    # anndata refuses by default to write a pandas ArrowStringArray index, and infer writes our obs
+    # out as-is -- without forcing object dtype, inference finishes and only then blows up on the
+    # write.
     state_in.obs.index = state_in.obs.index.astype(object)
     state_in.var.index = state_in.var.index.astype(object)
     in_path, out_path = work / "state_in.h5ad", work / "state_out.h5ad"
     state_in.write_h5ad(in_path)
-    print(f"寫出 {in_path}  ({len(rows):,} cells)")
+    print(f"wrote {in_path}  ({len(rows):,} cells)")
 
-    # ── 推論 ──────────────────────────────────────────────
+    # ── Inference ─────────────────────────────────────────
     cmd = [
         str(args.state_bin),
         "tx",
@@ -180,10 +189,10 @@ def main() -> int:
     print("\n$ " + " ".join(cmd))
     subprocess.run(cmd, check=True)
 
-    # ── 還原成 counts ────────────────────────────────────
+    # ── Back to counts ───────────────────────────────────
     pred_hvg = np.asarray(ad.read_h5ad(out_path).obsm["X_hvg"])
     counts = np.expm1(pred_hvg[:, hvg_cols]) * (lib / max(target_sum, 1e-9))[:, None]
-    full = block.toarray().astype(np.float32)  # 沒預測到的基因保持對照值
+    full = block.toarray().astype(np.float32)  # genes with no prediction keep their control values
     full[:, space_cols] = np.clip(counts, 0.0, None)
     floor = np.floor(full)
     full = floor + (np.random.default_rng(args.seed).random(full.shape) < (full - floor))
@@ -198,8 +207,8 @@ def main() -> int:
         var=pd.DataFrame(index=list(gene_space.genes)),
     )
 
-    # ── 評分 ──────────────────────────────────────────────
-    print("\n算 baseline 基準線")
+    # ── Scoring ───────────────────────────────────────────
+    print("\ncomputing the baseline reference")
     base = baseline_reference(truth)
     results = []
     for name, pred in (("STATE zeroshot", state_pred), ("delta_lookup", None)):

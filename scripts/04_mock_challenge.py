@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""本地模擬比賽：K562 訓練 → RPE1 測試。
+"""Local mock challenge: train on K562 -> test on RPE1.
 
-完全複製官方的 zero-shot 設定 ——
-RPE1 只交出對照細胞當 basal，擾動後的細胞留著當答案。
+An exact replica of the official zero-shot setup --
+RPE1 hands over only its control cells as basal, and the perturbed cells are kept as the answer.
 
-這是**不花排行榜額度**就能比較模型的唯一方法，也是整個專案的迭代迴圈。
+This is the only way to compare models **without spending leaderboard quota**, and it is
+the project's whole iteration loop.
 
     uv run python scripts/04_mock_challenge.py --n-targets 40
 
-記憶體: RPE1 單細胞是 8.7 GB。用 backed 模式只讀需要的那些列,
-峰值約等於子集的大小而不是整個檔案。
+Memory: RPE1 single-cell is 8.7 GB. Using backed mode we read only the rows we need, so the
+peak is roughly the size of the subset rather than the whole file.
 """
 
 from __future__ import annotations
@@ -34,11 +35,13 @@ from vcc.models.delta_lookup import DeltaLookupModel
 
 
 def find_pert_column(obs: pd.DataFrame) -> str:
-    """Replogle 單細胞的擾動欄位名稱在不同版本間有差異，逐一試。"""
+    """Replogle single-cell files name the perturbation column differently across versions; try
+    each.
+    """
     for cand in ("gene", "gene_transcript", "perturbation", "target_gene", "guide_identity"):
         if cand in obs.columns:
             return cand
-    raise ValueError(f"找不到擾動欄位，obs 有: {list(obs.columns)}")
+    raise ValueError(f"no perturbation column found; obs has: {list(obs.columns)}")
 
 
 def build_mock(
@@ -52,20 +55,23 @@ def build_mock(
     seed: int,
     targets: list[str] | None = None,
 ) -> tuple[PredictionRequest, ad.AnnData]:
-    """從 holdout 單細胞造出 (預測請求, ground truth)。
+    """Build (prediction request, ground truth) from a holdout single-cell file.
 
-    `targets` 給定時就用那份清單, 不隨機抽 —— 給需要控制 panel 組成的實驗用
-    (例如 `06_tf_subset_scores.py` 要讓 TF 佔比貼近官方 panel 的 21%)。
-    指定 targets 時 `n_targets` 被忽略。
+    When `targets` is given, that list is used instead of sampling -- for experiments that need to
+    control the panel composition (e.g. `06_tf_subset_scores.py` matching the official
+    panel's 21% TFs).
+    `n_targets` is ignored when targets is given.
     """
     rng = np.random.default_rng(seed)
     backed = ad.read_h5ad(path, backed="r")
     col = find_pert_column(backed.obs)
-    print(f"  擾動欄位: {col!r}   {backed.n_obs:,} cells × {backed.n_vars:,} genes")
+    print(f"  perturbation column: {col!r}   {backed.n_obs:,} cells x {backed.n_vars:,} genes")
 
-    # 擾動符號要對回**官方基因空間的原始大小寫**。全轉大寫會讓 C16orf86
-    # 這類名稱在評分時對不上, 評分器就不會排除被擾動基因自己那一列 ——
-    # 官方警告那會**灌水分數**。
+    # Perturbation symbols must map back to **the official gene space's original casing**.
+    # Upper-casing
+    # everything makes names like C16orf86 fail to match at scoring time, so the scorer never
+    # excludes
+    # the perturbed gene's own row -- which the organisers warn **inflates the score**.
     canonical = {g.upper(): g for g in gene_space.genes}
     labels = backed.obs[col].astype(str)
     sym = labels.map(
@@ -75,22 +81,24 @@ def build_mock(
     )
     is_ctrl = labels.str.lower().str.contains("non-targeting|control", regex=True)
 
-    # 只挑 K562 查表裡有、而且細胞數夠的擾動 —— 否則這道題無法區分
-    # 「模型不會」與「答案本身沒訊號」
+    # Keep only perturbations that are in the K562 lookup table and have enough cells -- otherwise
+    # the task cannot distinguish "the model cannot do it" from "the answer has no signal"
     counts = sym[~is_ctrl].value_counts()
     usable = [s for s in counts.index if s in known and counts[s] >= cells_per_target]
     if targets is not None:
         missing = sorted(set(targets) - set(usable))
         if missing:
-            raise ValueError(f"指定的 targets 有 {len(missing)} 個不可用, 例如 {missing[:5]}")
+            raise ValueError(
+                f"{len(missing)} of the given targets are unavailable, e.g. {missing[:5]}"
+            )
         chosen = sorted(targets)
         n_targets = len(chosen)
     else:
         if len(usable) < n_targets:
-            raise ValueError(f"可用的擾動只有 {len(usable)} 個，不足 {n_targets}")
+            raise ValueError(f"only {len(usable)} usable perturbations, fewer than {n_targets}")
         chosen = sorted(rng.choice(usable, n_targets, replace=False))
 
-    # 只把需要的列讀進記憶體
+    # Read only the rows we need into memory
     rows, out_labels = [], []
     for t in chosen:
         idx = np.flatnonzero((sym == t).to_numpy() & ~is_ctrl.to_numpy())
@@ -105,18 +113,18 @@ def build_mock(
     out_labels.extend([CONTROL_LABEL] * n_ctrl)
 
     take = np.concatenate(rows)
-    print(f"  取出 {len(take):,} 顆細胞（{n_targets} 擾動 × {cells_per_target} + {n_ctrl} 對照）")
+    print(f"  took {len(take):,} cells ({n_targets} perts x {cells_per_target} + {n_ctrl} ctrl)")
     sub = backed[take].to_memory()
     del backed
     gc.collect()
 
-    # 對齊到官方基因空間：有的填值，沒有的補 0
+    # Align to the official gene space: fill what we have, pad the rest with 0
     src = [str(g).upper() for g in sub.var.get("gene_name", sub.var_names)]
     pos = {g.upper(): i for i, g in enumerate(gene_space.genes)}
     pairs = [(i, pos[g]) for i, g in enumerate(src) if g in pos]
     si = np.asarray([i for i, _ in pairs])
     di = np.asarray([j for _, j in pairs])
-    print(f"  基因對齊: {len(pairs):,}/{len(gene_space):,}")
+    print(f"  gene alignment: {len(pairs):,}/{len(gene_space):,}")
 
     X = sparse.csr_matrix(sub.X)[:, si]
     aligned = sparse.csr_matrix((X.shape[0], len(gene_space)), dtype=np.float32)
@@ -151,20 +159,22 @@ def main() -> int:
         dest="holdout",
         type=Path,
         default=Path("data/public/rpe1_raw_singlecell.h5ad"),
-        help="當作「沒見過的細胞株」的單細胞資料",
+        help="single-cell data to treat as the 'unseen cell line'",
     )
     ap.add_argument("--k562", type=Path, default=Path("data/public/K562_gwps_raw_bulk.h5ad"))
     ap.add_argument(
         "--no-expand-coverage",
         action="store_true",
-        help="合併時把基因覆蓋鎖在第一個來源上 —— 只拿方向的收益, 不吃新增覆蓋",
+        help="when merging, pin gene coverage to the first source -- take the gain in "
+        "direction without the added coverage",
     )
     ap.add_argument(
         "--extra-source",
         type=Path,
         nargs="+",
         default=[],
-        help="額外的 pseudo-bulk 來源, 與 --k562 **逐基因**平均（見 merge_delta_tables）",
+        help="an extra pseudo-bulk source, averaged **per gene** with --k562 "
+        "(see merge_delta_tables)",
     )
     ap.add_argument("--n-targets", type=int, default=40)
     ap.add_argument("--cells-per-target", type=int, default=150)
@@ -175,64 +185,65 @@ def main() -> int:
         type=float,
         nargs="+",
         default=[1.0],
-        help="delta 的縮放係數, 可給多個做掃描",
+        help="delta scaling coefficient; pass several to sweep",
     )
     ap.add_argument(
         "--min-abs-log2fc",
         type=float,
         nargs="+",
         default=[],
-        help="弱效應下限的掃描值。低於門檻的 log2FC 當作 1.0(不動)",
+        help="weak-effect floor values to sweep. log2FC below the threshold is "
+        "treated as 1.0 (no change)",
     )
     ap.add_argument(
         "--stochastic-rounding",
         action="store_true",
-        help="額外跑一個用隨機取整的 delta_lookup, 與 rint 版並排比較",
+        help="also run a delta_lookup with stochastic rounding, side by side with the rint version",
     )
     ap.add_argument(
         "--skip-control-sample",
         action="store_true",
-        help="不跑 control_sample 基線, 省一次評估的時間",
+        help="skip the control_sample baseline, saving one evaluation",
     )
     ap.add_argument(
         "--confidence-source",
         type=Path,
-        help="第二條細胞株的 pseudo-bulk, 用來算逐基因轉移信心",
+        help="a second cell line's pseudo-bulk, used to compute per-gene transfer confidence",
     )
     ap.add_argument(
         "--confidence-power",
         type=float,
         nargs="+",
         default=[1.0],
-        help="信心權重的銳利度, 可給多個做掃描",
+        help="sharpness of the confidence weights; pass several to sweep",
     )
     args = ap.parse_args()
 
     gene_space = GeneSpace.official()
 
-    print("建 delta 查表")
+    print("building the delta lookup table")
     t = time.time()
     tables = [build_delta_table(args.k562, gene_space)]
     print(
-        f"  {args.k562.name}: {len(tables[0]):,} 個擾動 / "
-        f"{int(tables[0].covered_genes.sum()):,} 個基因"
+        f"  {args.k562.name}: {len(tables[0]):,} perturbations / "
+        f"{int(tables[0].covered_genes.sum()):,} genes"
     )
     for extra in args.extra_source:
         tables.append(build_delta_table(extra, gene_space))
         print(
-            f"  {extra.name}: {len(tables[-1]):,} 個擾動 / "
-            f"{int(tables[-1].covered_genes.sum()):,} 個基因"
+            f"  {extra.name}: {len(tables[-1]):,} perturbations / "
+            f"{int(tables[-1].covered_genes.sum()):,} genes"
         )
     table = merge_delta_tables(tables, expand_coverage=not args.no_expand_coverage)
     if len(tables) > 1:
-        print(f"  合併後: {len(table):,} 個擾動 / {int(table.covered_genes.sum()):,} 個基因")
+        print(f"  after merging: {len(table):,} perts / {int(table.covered_genes.sum()):,} genes")
     print(f"  {time.time() - t:.1f}s")
 
-    print("\n從 RPE1 單細胞造題")
-    # **panel 必須用第一個來源的擾動集合。** build_mock 是從「查表裡有的擾動」
-    # 抽 panel, 而合併後的表擾動更多 —— 直接用 set(table.log2fc) 會讓
-    # 「K562 only」與「K562+CD4」兩組抽到**不同的 panel**, 差異裡就混進了
-    # panel 組成的變化。2026-09-20 的第一輪 A/B 踩到這個。
+    print("\nbuilding the task from RPE1 single-cell")
+    # **The panel must use the first source's perturbation set.** build_mock samples the panel from
+    # "perturbations present in the table", and the merged table has more of them -- using
+    # set(table.log2fc) directly would give "K562 only" and "K562+CD4" **different panels**, mixing
+    # a change in panel composition into the difference. The first A/B round on 2026-09-20 hit this.
     request, truth = build_mock(
         args.holdout,
         gene_space,
@@ -243,10 +254,10 @@ def main() -> int:
         seed=args.seed,
     )
 
-    print("\n算 baseline 基準線（官方的 0 分點，約 40 秒，只算一次）")
+    print("\ncomputing the baseline reference (the official 0 point, about 40 s, computed once)")
     t = time.time()
     base = baseline_reference(truth)
-    print(f"  完成 {time.time() - t:.0f}s")
+    print(f"  done in {time.time() - t:.0f}s")
 
     models: list = [] if args.skip_control_sample else [ControlSampleModel(seed=args.seed)]
     for sh in args.shrinkage:
@@ -260,22 +271,22 @@ def main() -> int:
         models.append(m)
 
     if args.stochastic_rounding:
-        # 同一個 seed, 而且取整用的是獨立 RNG —— 所以與上面的 λ=1 版
-        # 抽到完全相同的細胞。兩者的差異只來自取整方式。
+        # Same seed, and rounding uses an independent RNG -- so it draws exactly the same cells as
+        # the lambda=1 version above. The only difference between them is the rounding method.
         m = DeltaLookupModel(table, stochastic_rounding=True, seed=args.seed)
-        m.name = "delta+隨機取整"
+        m.name = "delta+stochastic_rounding"
         models.append(m)
 
     if args.confidence_source is not None:
-        print(f"\n算逐基因轉移信心: {args.k562.name} × {args.confidence_source.name}")
+        print(f"\ncomputing transfer confidence: {args.k562.name} x {args.confidence_source.name}")
         for power in args.confidence_power:
             conf = build_gene_confidence(args.k562, args.confidence_source, gene_space, power=power)
             info = conf.summary()
             print(
-                f"  power={power:g}  共同擾動 {info['n_shared_perturbations']:.0f}"
-                f" | 估出 {info['genes_estimated']:.0f} 個基因"
-                f" | r 中位 {info['median_r']:+.3f}"
-                f" | 權重中位 {info['median_weight']:.3f}"
+                f"  power={power:g}  shared perturbations {info['n_shared_perturbations']:.0f}"
+                f" | estimated {info['genes_estimated']:.0f} genes"
+                f" | median r {info['median_r']:+.3f}"
+                f" | median weight {info['median_weight']:.3f}"
             )
             m = DeltaLookupModel(table, gene_weights=conf.weight, seed=args.seed)
             m.name = f"delta+conf(p={power:g})"
@@ -291,7 +302,7 @@ def main() -> int:
         results.append(res)
         ov = res.overall
         print(
-            f"\n{m.name}: 預測 {dt_p:.1f}s / 評估 {time.time() - t:.0f}s   overall {ov:+.4f}"
+            f"\n{m.name}: predict {dt_p:.1f}s / evaluate {time.time() - t:.0f}s   overall {ov:+.4f}"
             if ov is not None
             else ""
         )
@@ -300,10 +311,10 @@ def main() -> int:
         del pred
         gc.collect()
 
-    print("\n=== 並排比較（baseline-relative，與排行榜同尺度）===")
+    print("\n=== side by side (baseline-relative, on the leaderboard's scale) ===")
     with pl.Config(tbl_width_chars=150, tbl_cols=-1):
         print(compare(results).sort("overall", descending=True))
-    print("\n=== 原始指標值（診斷用）===")
+    print("\n=== raw metric values (for diagnostics) ===")
     with pl.Config(tbl_width_chars=150, tbl_cols=-1):
         print(compare(results, scaled=False))
     return 0
