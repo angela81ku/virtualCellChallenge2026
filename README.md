@@ -220,7 +220,7 @@ for a week costs about $84).
 ## To do
 
 - [x] ~~The six official metrics~~ → `docs/data_inventory.md#scoring-the-six-metrics` (pds/mse/nmae/fid/reach/jac, unweighted mean)
-- [ ] Install the `vcc` CLI, run `vcc skill install`, and do a real `vcc prep` run on fake data
-- [ ] `docs/datasets.md`: inventory public Perturb-seq data (note that B/C are epithelial lines, where public data is scarce)
-- [ ] `eval/mock_split.py`: build a local mock challenge from public data
-- [ ] Get a first submission all the way through (only 2 per day — do not waste them)
+- [x] ~~Install the `vcc` CLI and do a real `vcc prep` run~~ done; three submissions have gone through it, see `docs/results.md`
+- [x] ~~`docs/datasets.md`: inventory public Perturb-seq data~~ done, including the sources that turned out not to be usable
+- [x] ~~`eval/mock_split.py`: build a local mock challenge from public data~~ done; every experiment since was validated on it without spending leaderboard quota
+- [x] ~~Get a first submission all the way through~~ done 2026-09-16; the final-phase submission went in 2026-11-05

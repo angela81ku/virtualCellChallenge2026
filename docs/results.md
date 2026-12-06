@@ -444,7 +444,7 @@ dangerous than none.
 
 `delta_lookup`'s `pds` on H1 is **0.776**, far above the RPE1 mock's 0.601. The biggest difference
 between the two mocks is gene coverage (H1 18,077 vs RPE1 8,261) -- worth verifying later whether
-that is the main cause.
+that is the main cause. *(It was, and it is: see the coverage ablation on 2026-09-17 below.)*
 
 But `mse` on H1 is **2.963**, far worse than RPE1's 1.186. K562's magnitudes transfer to H1 even
 less accurately.

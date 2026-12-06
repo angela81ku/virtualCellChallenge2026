@@ -152,7 +152,6 @@ The four-line transfer matrix is in `transfer.md`.
 - [x] ~~Which Replogle file to download~~ **pseudo-bulk, 357 MB**, not the 65.8 GB single-cell version
 - [x] ~~Confirm whether context A really is Jurkat~~ **it is** (rho 0.888). B=HeLa, C=head and neck SCC. See `context_identity.md`
 - [x] ~~Jurkat matching data~~ Nadig 2024 Jurkat: 0% target overlap, but it lets us measure K562→Jurkat transfer = +0.089 (comparable to RPE1)
-- [ ] Find a HeLa CRISPR screen -- matching data for B
 - [ ] Head and neck SCC almost certainly has no large-scale Perturb-seq → C can only rely on cross-type transfer
 - [x] ~~The 86 targets not covered by genome-wide~~ there are actually only 28. CD4 covers 27 of
       them, but adding it did not improve the score (see below)
