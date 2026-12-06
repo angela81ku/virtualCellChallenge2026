@@ -128,7 +128,7 @@ AWS：Service Quotas → EC2 → `Running On-Demand G and VT instances`（單位
 
 **決定：AWS，這週用 console 手動建。** 完整步驟見 **[`aws_setup.md`](aws_setup.md)**。
 
-「兩人都不熟 AWS 所以先用簡單的」這個顧慮，在想清楚之後不成立 ——
+「AWS 不熟所以先用簡單的」這個顧慮，在想清楚之後不成立 ——
 難的是 IAM policy、VPC 設計、ECS/EKS，**那些一樣都不需要**。
 你們要的只有 1 台 EC2 + 1 顆 EBS + 1 條 SSH 規則，是一個下午的事，不是三天。
 
@@ -148,7 +148,7 @@ AWS：Service Quotas → EC2 → `Running On-Demand G and VT instances`（單位
 **對著一個已經理解的目標寫，比對著文件猜快得多**，而且過程中專案沒有被擋住。
 `scripts/cloud_setup.sh` 和 `aws_setup.md` 就是規格書。
 
-### 履歷上算數的是什麼
+### 真正算數的是什麼
 
 | 寫法 | 訊號 |
 |---|---|
@@ -156,7 +156,7 @@ AWS：Service Quotas → EC2 → `Running On-Demand G and VT instances`（單位
 | 「用 Terraform 管理基礎設施、Docker 保證可重現、GitHub Actions 自動化」 | **這才是** |
 
 差別是 infrastructure as code，不是用了哪一家雲。
-**沒有 Terraform 也能完成比賽；有了是履歷加分。不要讓它擋住 11/5。**
+**沒有 Terraform 也能完成比賽；有了是加分。不要讓它擋住 11/5。**
 
 ---
 

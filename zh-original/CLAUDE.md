@@ -5,8 +5,8 @@
 ## 這是什麼
 
 Arc Institute [Virtual Cell Challenge 2026](https://virtualcellchallenge.org/)。
-兩人團隊，七週，**兩人都沒有 DL 經驗**。參賽的主要目的是**求職**，
-所以工程規範與可讀性的優先度等同於分數。
+兩人團隊，七週。**工程規範與可讀性的優先度等同於分數** ——
+沒人看得懂的結果，價值低於一個診斷到底的小結果。
 
 - 2026-08-20 validation set 釋出（context A/B/C）— 已下載
 - **2026-10-22 final test set 釋出（D/E/F）— 最終排名只看這個**
@@ -158,8 +158,8 @@ uv run ruff check .
 - 兩台筆電（macOS + Windows）都會發 PR → **路徑一律用 `pathlib`**，不要寫死分隔符號
 - 重大決定寫進 `docs/decisions.md`，附日期與理由
 
-## 工具選型（求職導向）
+## 工具選型
 
-優先採用同時是「比賽需要」與「業界職缺會寫」的：
+優先採用同時是「比賽需要」與「業界標準」的：
 **scanpy / anndata / pertpy / scvi-tools / decoupler**。
 不堆砌講不出所以然的 foundation model 關鍵字。

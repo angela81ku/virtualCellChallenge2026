@@ -8,8 +8,9 @@ Arc Institute [Virtual Cell Challenge 2026](https://virtualcellchallenge.org/).
 | 2026-10-22 | **Final test set released (contexts D/E/F) — the final ranking only looks at this** |
 
 > This repository was originally written in Traditional Chinese and has been
-> translated to English in full. The Chinese originals are preserved verbatim in
-> [`zh-original/`](zh-original/ABOUT.md), for reference only.
+> translated to English in full. The Chinese originals are preserved in
+> [`zh-original/`](zh-original/ABOUT.md) for reference, unchanged apart from the
+> redactions that folder's ABOUT.md lists.
 
 ## Environment
 

@@ -8,8 +8,7 @@ score is fine), and we can produce the six metric scores locally.
 
 ## 0. The thinking behind this week
 
-Seven weeks, two people, neither with DL experience. So week one **does not touch modelling** --
-it does three things only:
+Seven weeks, two people. Week one **does not touch modelling** -- it does three things only:
 
 1. **Submit once** -- hit every pitfall in format, file size and the upload flow during week one,
    rather than saving them for the day the test set is released on 10/22.
@@ -335,10 +334,10 @@ Learn them when they are needed.
      shifting), adding DL if there is capacity
 5. Update `docs/decisions.md` (10 min)
 
-> Given your backgrounds, **leaning towards starting with B while exploring A in parallel is
-> recommended**. Last year's evidence shows that classical statistics mixed with a small learned
-> component is very competitive, and route B lets your scRNA-seq expertise apply directly without
-> first climbing the whole DL learning curve.
+> **Leaning towards starting with B while exploring A in parallel is recommended.** Last year's
+> evidence shows that classical statistics mixed with a small learned component is very
+> competitive, and route B lets scRNA-seq expertise apply directly rather than spending the first
+> weeks on a learning curve.
 
 ---
 

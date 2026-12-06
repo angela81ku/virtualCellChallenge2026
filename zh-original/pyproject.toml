@@ -13,7 +13,7 @@ dependencies = [
     "pyyaml>=6.0",
 ]
 
-# 單細胞 / 擾動分析 —— 同時是比賽需要的與業界職缺會寫的
+# 單細胞 / 擾動分析 —— 同時是比賽需要的與業界標準的
 [project.optional-dependencies]
 sc = [
     "pertpy>=1.3",          # 擾動分析: DE、擾動空間距離、response 分析

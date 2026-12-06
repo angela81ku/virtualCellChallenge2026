@@ -4,15 +4,16 @@ Read this before starting work on any machine, in any session.
 **Conversations disappear; this file does not.**
 
 > This repository was originally written in Traditional Chinese and was
-> translated to English in full. The Chinese originals are kept verbatim in
-> [`zh-original/`](zh-original/ABOUT.md) — reference only, never edited.
+> translated to English in full. The Chinese originals are kept in
+> [`zh-original/`](zh-original/ABOUT.md) — reference only, and unchanged apart from
+> the redactions that folder's ABOUT.md lists.
 
 ## What this is
 
 Arc Institute [Virtual Cell Challenge 2026](https://virtualcellchallenge.org/).
-A two-person team, seven weeks, **neither of us has DL experience**. The main
-reason we are entering is **job hunting**, so engineering discipline and
-readability matter as much as the score does.
+A two-person team, seven weeks. **Engineering discipline and readability matter
+as much as the score does**: a result nobody can follow is worth less than a
+smaller result that is diagnosed all the way down.
 
 - 2026-08-20 validation set released (contexts A/B/C) — downloaded
 - **2026-10-22 final test set released (D/E/F) — the final ranking only looks at this**
@@ -197,8 +198,8 @@ uv run ruff check .
   hard-code separators
 - Write major decisions into `docs/decisions.md`, with the date and the reasoning
 
-## Tool choices (job-hunting oriented)
+## Tool choices
 
-Prefer things that are both "what the challenge needs" and "what job ads list":
+Prefer tools that are both what the challenge needs and standard in the field:
 **scanpy / anndata / pertpy / scvi-tools / decoupler**.
 Do not pile up foundation-model buzzwords we cannot explain.
