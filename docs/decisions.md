@@ -7,10 +7,10 @@ One line per major decision, with the date and the reasoning. When we change our
 |---|---|---|
 | 2026-09-13 | Use the official `gene_names.csv` as the gene space; do not build our own | The organisers already give 18,533 genes in a frozen order; all three h5ad files' `var_names` match word for word and order for order. Building our own only creates misalignment risk. Saves half of Day 4-5 of the plan |
 | 2026-09-13 | Copy the small official reference files into `data/reference/` and version control them | 121 KB. A teammate who just cloned can run `pytest` without downloading 631 MB, and CI can run at all |
-| 2026-09-13 | Take route B (classical statistics) for phase one rather than A (DL fine-tuning) | Neither of us has DL experience and we have seven weeks. Our scRNA-seq expertise applies directly. Route A gets explored in parallel but is not the main line |
+| 2026-09-13 | Take route B (classical statistics) for phase one rather than A (DL fine-tuning) | Seven weeks is short, and our scRNA-seq expertise applies directly to route B. Route A gets explored in parallel but is not the main line |
 | 2026-09-14 | Compute: local M1 for weeks 1-3, then Kaggle, renting RunPod at the end | The organisers **do not give entrants compute credits** (Brev credits go to the top three only, and expire in a year). Measured: the M1 handles classical baselines with room to spare (peak 1.94 GB / 8 GB) |
 | 2026-09-14 | Correct our understanding of the submission format: **no control cells**, one h5ad covering three contexts | The earlier inference from `manifest.json` of "138,400/context including controls" was **wrong**. The official /evaluation page states plainly that a `non-targeting` row rejects the whole submission. The correct shape is 360,000 x 18,533 |
-| 2026-09-14 | Make "commonly used in industry" the second criterion for tooling (job-hunting oriented) | The main reason for entering is to find work. scanpy / pertpy / scvi-tools / decoupler are both what the challenge needs and what job ads list, so prefer them; do not pile up foundation-model buzzwords we cannot explain |
+| 2026-09-14 | Make "commonly used in industry" the second criterion for tooling | scanpy / pertpy / scvi-tools / decoupler are both what the challenge needs and standard in the field, so prefer them; do not pile up foundation-model buzzwords we cannot explain |
 
 | 2026-09-14 | Use the official `cell-eval2` for local evaluation rather than implementing the six metrics ourselves | It is on PyPI (0.16.0) and is the same code Arc scores with online. A homemade approximation would mislead us at the worst moment. The cost is one more dependency, and it is worth it |
 | 2026-09-14 | Pin `pdex` along with it | Without it cell-eval2 falls back to scanpy for DE, and the organisers state outright that the two engines give different DE numbers -- local scores would not match the leaderboard |
@@ -94,31 +94,31 @@ One line per major decision, with the date and the reasoning. When we change our
 | 2026-09-17 | **The per-gene reweighting route is definitively closed** | Three independent weight derivations (two-line correlation, four-line consensus, fitted adaptation coefficients) give -0.0032 / +0.0015 / -0.013 respectively on H1. The transferable signal is distributed evenly across genes, with no structure to mine |
 | 2026-09-17 | To go further we have to change model family | "K562 pseudo-bulk lookup table + post-processing" is at a local optimum. Improvement has to come from learning directly from the single-cell distribution (such as Arc's State), not from pseudo-bulk deltas |
 
-| 2026-12-06 | **Translate the whole repository from Chinese to English, keeping the Chinese originals in `zh-original/`** | The main reason for entering is job hunting, and a reviewer who cannot read Traditional Chinese cannot read the thing we most want read -- the seven diagnosed negative results. Translating only the README would have been worse than not translating: it advertises depth the reader then cannot reach. The originals are kept byte-identical rather than deleted because they are the record of what each sentence was meant to say, and the English is a translation, not a rewrite; when the two disagree the Chinese shows the intent. `zh-original/` is inert -- excluded from ruff and VS Code search, and never collected by pytest |
+| 2026-12-06 | **Translate the whole repository from Chinese to English, keeping the Chinese originals in `zh-original/`** | A reader who cannot read Traditional Chinese cannot reach the part of this repository most worth reading -- the seven diagnosed negative results. Translating only the README would have been worse than not translating: it advertises depth the reader then cannot reach. The originals are kept rather than deleted because they are the record of what each sentence was meant to say, and the English is a translation, not a rewrite; when the two disagree the Chinese shows the intent. `zh-original/` is inert -- excluded from ruff and VS Code search, and never collected by pytest |
 | 2026-12-06 | **Annotate `DE_BACKEND` as `Literal["pdex"]`** | CI had been failing at the `Types` step on `main` for its last 5 workflow runs, and because steps run in order with no `continue-on-error`, `pytest` was **skipped on every run** -- the test suite had never actually executed in CI. The annotation is behaviour-neutral and keeps the engine pinned, which `CLAUDE.md` and an existing test both require |
+| 2026-12-06 | **Remove the sentences describing the authors personally, from the English files and from `zh-original/` alike** | Ahead of considering a public release. The sentences stated the authors' level of deep-learning experience, that the challenge was entered while job hunting, and their individual career directions. None of it carried technical weight -- every result, number and piece of reasoning is untouched, and each argument reads the same without the personal framing (route B is justified by seven weeks and existing scRNA-seq expertise; the tooling choice by what is standard in the field). Redacting only the English would have achieved nothing, since `zh-original/` is equally public and machine-translatable, so both sides were changed and `zh-original/ABOUT.md` now records the exception to its own "do not edit" rule. **git history still contains the original wording** -- rewriting 82 commits was judged disproportionate for a disclosure this mild, so this removes the text from what a reader opens, not from the repository's past |
 
 ## Open
 
-- [ ] Each of our job-hunting directions (comp-bio scientist vs ML engineer) -> affects whether to invest in R/Nextflow
 - [ ] Which public training datasets to use (note that contexts B/C are epithelial, where public Perturb-seq is scarce)
-- [x] ~~Two AWS quota requests~~ submitted 2026-09-15, Standard→16 and G and VT→8, awaiting review
+- [x] ~~Two AWS quota requests~~ submitted 2026-09-15, both approved: Standard→16 (used for the `r6i.2xlarge`) and G and VT→8 (approved 2026-09-19, used for the `g6.2xlarge` STATE benchmark)
 - [x] ~~First submission~~ done 2026-09-16, Overall -0.3143, Rank 884, see `results.md`
-- [ ] **Week two targets `pds`** -- the delta lookup model (which should improve reach / nmae / fid along the way)
-- [ ] Inventory the usable public Perturb-seq sources (target >=3, not just Replogle)
+- [x] ~~**Week two targets `pds`** -- the delta lookup model~~ done 2026-09-16: `pds` -0.065 → +0.386, and `fid`/`reach` improved with it, see `results.md`
+- [x] ~~Inventory the usable public Perturb-seq sources (target >=3, not just Replogle)~~ done, see `datasets.md`
 - [x] ~~Compute Replogle's overlap~~ genome-wide 71%, essential 0%, see `datasets.md`
 - [ ] Compute overlap for the remaining candidate datasets (`datlinger_2017` Jurkat and others)
-- [ ] Write the delta lookup model: 271/300 have table entries, 7,590/18,533 genes have a delta, the rest predict no change
-- [ ] The 29 uncovered targets: predict no change for now, fill in later with scATAC/scRNA pathway enrichment
+- [x] ~~Write the delta lookup model~~ done; it is the current best model (`src/vcc/models/delta_lookup.py`)
+- [x] ~~The 29 uncovered targets: fill in later with scATAC/scRNA pathway enrichment~~ there are actually 28. CD4 (GSE314342) covered 27 of them but was rejected on both holdouts; the scATAC route was separately ruled out (see `negative_results.md`). They still predict no change
 - [x] ~~Local mock challenge~~ working 2026-09-16. delta_lookup's pds 0.478 → 0.601
-- [ ] After adding a second and third dataset, does the transfer gap move above 0.08
-- [ ] **Add a second and third dataset** -- the biggest lever. Our single source gets rank 530; six sources outside got rank 45
+- [x] ~~After adding a second and third dataset, does the transfer gap move above 0.08~~ answered 2026-09-20 by adding CD4: it did not, and both merge variants were rejected
+- [x] ~~**Add a second and third dataset** -- the biggest lever~~ **the premise turned out to be wrong.** Adding CD4 (higher coverage, 297 vs 272, and larger) did not improve the score. `pds` is a within-panel ranking, so it rewards discrimination between perturbations rather than accuracy of each one, and an extra source buys the second without the first. See "Dataset count is not the main lever" in `datasets.md`
 - [x] ~~Scale by confidence~~ effective but leaky. p=0.5 improved four metrics on the mock
 - [x] ~~Download the 2025 VCC H1 hESC for clean validation~~ done, and it **refuted scaling by confidence**
 - [x] ~~Is coverage the main cause~~ yes. Confirmed by ablation, see results.md
 - [x] ~~Impute uncovered genes~~ rejected, see results.md
 - [x] ~~Context adaptation function~~ rejected, see results.md
-- [ ] Assess whether to invest in State fine-tuning (a change of model family, needs GPU quota -- under appeal)
+- [x] ~~Assess whether to invest in State fine-tuning~~ done 2026-09-19 on a GPU machine (`g6.2xlarge`): overall -0.0135 against `delta_lookup`'s +0.1310 on the same panel, so not invested. See the appendix in `negative_results.md`
 - [ ] `mse` sits exactly at its lower bound of 0 (identical to the context mean profile), leaving +0.220 entirely undeveloped
-- [ ] Known v1 limitation: multiplicative application means "genes that start at 0 cannot be upregulated". Measure the impact before deciding whether to handle it
+- [x] ~~Known v1 limitation: multiplicative application means "genes that start at 0 cannot be upregulated"~~ measured 2026-09-16: zero upregulation gives H1 -0.0009 / RPE1 +0.0064, noise level, so it stays off by default
 - [ ] `jac` is actually better at baseline (0.200 vs 0.071) -- worth a look at why, even though it is only 1.1%
-- [ ] Whether to try Arc's State (the organisers state plainly it is "not sufficient to win the challenge", but it can serve as a benchmark)
+- [x] ~~Whether to try Arc's State~~ benchmarked 2026-09-19: overall -0.0135 against `delta_lookup`'s +0.1310, and its onehot vocabulary has zero overlap with the official 300 so the pretrained checkpoint cannot even be submitted

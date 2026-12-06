@@ -139,7 +139,7 @@ AWS: Service Quotas → EC2 → `Running On-Demand G and VT instances` (the unit
 **Decision: AWS, built by hand in the console this week.** Full steps in
 **[`aws_setup.md`](aws_setup.md)**.
 
-The worry that "neither of us knows AWS, so use something simple first" does not hold up once
+The worry that "AWS is unfamiliar territory, so use something simple first" does not hold up once
 thought through -- what is hard is IAM policy, VPC design, ECS/EKS, and **we need none of them**.
 All you need is 1 EC2 instance + 1 EBS volume + 1 SSH rule: an afternoon's work, not three days.
 
@@ -160,7 +160,7 @@ it rebuilds exactly the same result.
 documentation**, and the project is not blocked meanwhile.
 `scripts/cloud_setup.sh` and `aws_setup.md` *are* the specification.
 
-### What actually counts on a CV
+### What actually counts
 
 | Phrasing | Signal |
 |---|---|
@@ -168,7 +168,7 @@ documentation**, and the project is not blocked meanwhile.
 | "Managed infrastructure with Terraform, ensured reproducibility with Docker, automated with GitHub Actions" | **this** |
 
 The difference is infrastructure as code, not which cloud you used.
-**The challenge can be completed without Terraform; having it is a CV bonus. Do not let it get
+**The challenge can be completed without Terraform; having it is a bonus. Do not let it get
 in the way of 11/5.**
 
 ---
