@@ -18,6 +18,7 @@ from __future__ import annotations
 import dataclasses
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 import anndata as ad
 import numpy as np
@@ -54,7 +55,7 @@ METRIC_SHORT_NAMES = {
 #: `auto` 會依機器有沒有 CUDA 換引擎, 而官方明說「DE numbers differ between
 #: engines」—— 同一個模型在 CPU 機器與 GPU 機器上會拿到不同分數, 我們所有既有
 #: 的基線就全部不可比。2026-09-19 在 GPU 機器上被這個擋下來才發現。
-DE_BACKEND = "pdex"
+DE_BACKEND: Literal["pdex"] = "pdex"
 
 
 def official_config(**overrides: object) -> EvalConfig:
