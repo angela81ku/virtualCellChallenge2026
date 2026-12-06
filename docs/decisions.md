@@ -94,6 +94,9 @@ One line per major decision, with the date and the reasoning. When we change our
 | 2026-09-17 | **The per-gene reweighting route is definitively closed** | Three independent weight derivations (two-line correlation, four-line consensus, fitted adaptation coefficients) give -0.0032 / +0.0015 / -0.013 respectively on H1. The transferable signal is distributed evenly across genes, with no structure to mine |
 | 2026-09-17 | To go further we have to change model family | "K562 pseudo-bulk lookup table + post-processing" is at a local optimum. Improvement has to come from learning directly from the single-cell distribution (such as Arc's State), not from pseudo-bulk deltas |
 
+| 2026-12-06 | **Translate the whole repository from Chinese to English, keeping the Chinese originals in `zh-original/`** | The main reason for entering is job hunting, and a reviewer who cannot read Traditional Chinese cannot read the thing we most want read -- the seven diagnosed negative results. Translating only the README would have been worse than not translating: it advertises depth the reader then cannot reach. The originals are kept byte-identical rather than deleted because they are the record of what each sentence was meant to say, and the English is a translation, not a rewrite; when the two disagree the Chinese shows the intent. `zh-original/` is inert -- excluded from ruff and VS Code search, and never collected by pytest |
+| 2026-12-06 | **Annotate `DE_BACKEND` as `Literal["pdex"]`** | CI had been failing at the `Types` step on `main` for its last 5 workflow runs, and because steps run in order with no `continue-on-error`, `pytest` was **skipped on every run** -- the test suite had never actually executed in CI. The annotation is behaviour-neutral and keeps the engine pinned, which `CLAUDE.md` and an existing test both require |
+
 ## Open
 
 - [ ] Each of our job-hunting directions (comp-bio scientist vs ML engineer) -> affects whether to invest in R/Nextflow
