@@ -117,7 +117,7 @@ One line per major decision, with the date and the reasoning. When we change our
 - [x] ~~Is coverage the main cause~~ yes. Confirmed by ablation, see results.md
 - [x] ~~Impute uncovered genes~~ rejected, see results.md
 - [x] ~~Context adaptation function~~ rejected, see results.md
-- [ ] Assess whether to invest in State fine-tuning (a change of model family, needs GPU quota -- under appeal)
+- [x] ~~Assess whether to invest in State fine-tuning~~ done 2026-09-19 on a GPU machine (`g6.2xlarge`): overall -0.0135 against `delta_lookup`'s +0.1310 on the same panel, so not invested. See the appendix in `negative_results.md`
 - [ ] `mse` sits exactly at its lower bound of 0 (identical to the context mean profile), leaving +0.220 entirely undeveloped
 - [ ] Known v1 limitation: multiplicative application means "genes that start at 0 cannot be upregulated". Measure the impact before deciding whether to handle it
 - [ ] `jac` is actually better at baseline (0.200 vs 0.071) -- worth a look at why, even though it is only 1.1%

@@ -401,7 +401,7 @@ Three routes remain, in priority order:
 | Route | Rationale | Risk |
 |---|---|---|
 | More real measured perturbation cell lines in the lookup table | the coverage ablation is the only variable where we measured a large effect (0.142 vs 0.018) | coverage is already high, with diminishing marginal returns |
-| Change model family (fine-tune a pretrained model like State) | stops assuming conservation and learns the cross-context mapping from data | needs a GPU (quota requested), and a toolchain unrelated to everything else here |
+| Change model family (fine-tune a pretrained model like State) | stops assuming conservation and learns the cross-context mapping from data | needs a GPU and a separate toolchain (Python 3.11, NVIDIA drivers). *Written 2026-09-17; the quota came through on 2026-09-19 and this was measured -- see the appendix* |
 | Keep the current model and invest the time in the repo and documentation | a set of negative results diagnosed to their mechanism is worth more than rank 530 | the ranking will not move again |
 
 ### Could multi-omics (scRNA + scATAC) help?
