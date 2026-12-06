@@ -31,6 +31,9 @@ branch `main`) -- apart from the redactions listed below.
   record of what was originally meant.
   **不要修改這些檔案**（唯一的例外記錄於下）。英文有錯就改英文檔，中文副本保持原樣，
   作為「原本想表達什麼」的依據。
+- The authoritative, maintained version of every document is the English one
+  outside this folder.
+  每份文件的正本都是這個資料夾外面的英文版。
 
 ## Redactions / 遮蔽紀錄
 
@@ -50,6 +53,3 @@ Note that git history still contains the original wording. The redaction removes
 it from the files a reader sees, not from the repository's past.
 注意：git 歷史裡仍保有原本的措辭。這次遮蔽移除的是「讀者打開檔案會看到的內容」，
 不是 repo 的過去。
-- The authoritative, maintained version of every document is the English one
-  outside this folder.
-  每份文件的正本都是這個資料夾外面的英文版。
