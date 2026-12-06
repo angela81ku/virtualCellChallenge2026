@@ -1,0 +1,15 @@
+# 兩台筆電 (macOS + Windows) 都會發 PR —— 行尾一律正規化, 避免整檔 diff
+* text=auto eol=lf
+
+*.py    text eol=lf
+*.md    text eol=lf
+*.yaml  text eol=lf
+*.yml   text eol=lf
+*.toml  text eol=lf
+*.csv   text eol=lf
+*.json  text eol=lf
+
+*.h5ad  binary
+*.h5    binary
+*.npz   binary
+*.vcc   binary

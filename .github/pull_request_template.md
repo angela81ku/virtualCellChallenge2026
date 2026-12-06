@@ -1,16 +1,16 @@
-## 做了什麼
+## What this does
 
-<!-- 一兩句。為什麼做，不只是做了什麼 -->
+<!-- One or two sentences. Why, not just what. -->
 
-## 檢查
+## Checks
 
-- [ ] `uv run pytest tests/ -q` 通過
-- [ ] `uv run ruff check .` 通過
-- [ ] 沒有把 `data/controls/` 或任何 `.h5ad` 加進版控
-- [ ] 路徑用 `pathlib`，在 macOS 與 Windows 都能跑
-- [ ] 如果改了 `contracts.py` → **另一人已 review**
-- [ ] 如果是重大決定 → 已寫進 `docs/decisions.md`
+- [ ] `uv run pytest tests/ -q` passes
+- [ ] `uv run ruff check .` passes
+- [ ] No `data/controls/` or any `.h5ad` added to version control
+- [ ] Paths use `pathlib` and work on both macOS and Windows
+- [ ] If `contracts.py` changed -> **the other person has reviewed it**
+- [ ] If this is a major decision -> it is written up in `docs/decisions.md`
 
-## 分數影響
+## Score impact
 
-<!-- 有跑本地評估的話貼分數。記得 0 = context 平均譜, 不是「零分」 -->
+<!-- Paste scores if you ran a local evaluation. Remember 0 = the context mean profile, not "zero marks". -->

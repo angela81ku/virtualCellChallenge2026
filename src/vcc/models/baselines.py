@@ -1,17 +1,17 @@
-"""Baseline 模型。
+"""Baseline models.
 
-今年計分是 reference-scaled: **0 分的定義就是「對每個擾動都預測該 context
-的平均譜」**。所以這裡的 baseline 不是「隨便一個爛模型」, 而是所有實驗的
-座標原點 —— 沒有它就不知道任何分數是好是壞。
+This year's scoring is reference-scaled: **0 is defined as "predict that context's mean profile
+for every perturbation"**. So the baselines here are not "some bad model", they are the origin
+of the coordinate system for every experiment -- without them no score means anything.
 
-兩個都預測「擾動沒有效應」, 差別在怎麼產生那 400 顆細胞:
+Both predict "the perturbation had no effect"; they differ in how the 400 cells are generated:
 
-  MeanBaseline        從 context 平均表現比例做 multinomial 重抽樣。
-                      對應官方 0 分的定義。
-  ControlSampleModel  直接從對照細胞有放回抽樣。保留真實的 count 結構
-                      (包含 dropout 與細胞週期等潛在異質性)。
+  MeanBaseline        Multinomial resampling from the context's mean expression proportions.
+                      Matches the official definition of 0.
+  ControlSampleModel  Sampling control cells directly, with replacement. Preserves the real
+                      count structure (including dropout and latent heterogeneity like cell cycle).
 
-哪一個分數高是**經驗問題**, 用 harness 量出來, 不要用猜的。
+Which one scores higher is an **empirical question**: measure it with the harness, do not guess.
 """
 
 from __future__ import annotations
@@ -23,31 +23,32 @@ from scipy import sparse
 
 from vcc.contracts import PERT_COL, PerturbationModel, PredictionRequest
 
-# 一次產生幾顆細胞。multinomial 會先做出稠密陣列, 批次太大會吃光 8 GB 記憶體
-# (batch × 18,533 × 4 bytes)。1,000 顆約 74 MB。
+# How many cells to generate at a time. multinomial materialises a dense array first, and too
+# large a batch exhausts 8 GB of RAM (batch x 18,533 x 4 bytes). 1,000 cells is about 74 MB.
 _BATCH = 1_000
 
 
 def _matrix(adata: ad.AnnData) -> sparse.csr_matrix:
-    """取出 .X 並保證是 CSR。AnnData.X 型別上可以是 None, 這裡把它擋掉。"""
+    """Fetch .X and guarantee it is CSR. AnnData.X may be None by type, which is rejected here."""
     X = adata.X
     if X is None:
-        raise ValueError("AnnData.X 是 None —— 沒有表現矩陣可用")
+        raise ValueError("AnnData.X is None -- there is no expression matrix to use")
     return sparse.csr_matrix(X)
 
 
 def _library_sizes(basal: ad.AnnData, n: int, rng: np.random.Generator) -> np.ndarray:
-    """從對照細胞的 library size 分佈抽 n 個值。
+    """Draw n values from the control cells' library-size distribution.
 
-    不用固定值, 是因為真實資料的定序深度有兩三倍的跨度 (p5 約 6,800、
-    p95 約 38,900), 用單一值產生的細胞在分佈類指標上會被扣分。
+    Not a fixed value, because real sequencing depth spans a factor of two or three (p5 about
+    6,800, p95 about 38,900), and cells generated from a single value lose points on the
+    distribution metrics.
     """
     obs = np.asarray(_matrix(basal).sum(axis=1)).ravel()
     return rng.choice(obs, size=n, replace=True).astype(np.int64)
 
 
 def _mean_proportions(basal: ad.AnnData) -> np.ndarray:
-    """pseudobulk 的表現比例, 加總為 1。"""
+    """Pseudobulk expression proportions, summing to 1."""
     total = np.asarray(_matrix(basal).sum(axis=0)).ravel().astype(np.float64)
     return total / total.sum()
 
@@ -55,11 +56,11 @@ def _mean_proportions(basal: ad.AnnData) -> np.ndarray:
 def _multinomial_counts(
     proportions: np.ndarray, lib_sizes: np.ndarray, rng: np.random.Generator
 ) -> sparse.csr_matrix:
-    """依 proportions 抽樣, 每顆細胞的總 count 等於它的 library size。"""
+    """Sample according to proportions, with each cell's total count equal to its library size."""
     blocks = []
     for start in range(0, len(lib_sizes), _BATCH):
         chunk = lib_sizes[start : start + _BATCH]
-        # Generator.multinomial 對 n 廣播 —— 逐顆迴圈會慢 30 倍
+        # Generator.multinomial broadcasts over n -- looping cell by cell is 30x slower
         dense = rng.multinomial(chunk, proportions)
         blocks.append(sparse.csr_matrix(dense.astype(np.float32)))
     return sparse.vstack(blocks, format="csr")
@@ -72,15 +73,15 @@ def _assemble(X: sparse.csr_matrix, request: PredictionRequest, prefix: str) -> 
         index=[f"{prefix}_{request.context}_{i:06d}" for i in range(X.shape[0])],
     )
     var = pd.DataFrame(index=list(request.gene_space.genes))
-    X.eliminate_zeros()  # explicit zero 也算進官方的 stored-entries 上限
+    X.eliminate_zeros()  # explicit zeros count towards the official stored-entries cap
     return ad.AnnData(X, obs=obs, var=var)
 
 
 class MeanBaseline(PerturbationModel):
-    """對每個擾動都預測 context 平均譜 —— 官方 0 分的定義。
+    """Predict the context mean profile for every perturbation -- the official definition of 0.
 
-    不能真的交出平均值本身: 提交檔要求整數 raw counts, 而平均值是小數。
-    所以做 multinomial 重抽樣, 得到整數且帶有真實的抽樣噪音。
+    We cannot submit the mean itself: submissions require integer raw counts and the mean is
+    fractional. So we resample multinomially, giving integers with realistic sampling noise.
     """
 
     name = "mean_baseline"
@@ -89,7 +90,7 @@ class MeanBaseline(PerturbationModel):
         self.seed = seed
 
     def fit(self, train_sources: list[ad.AnnData]) -> None:
-        """zero-shot, 不需要訓練。"""
+        """Zero-shot; no training needed."""
 
     def predict(self, request: PredictionRequest) -> ad.AnnData:
         rng = np.random.default_rng(self.seed)
@@ -101,11 +102,11 @@ class MeanBaseline(PerturbationModel):
 
 
 class ControlSampleModel(PerturbationModel):
-    """直接從對照細胞有放回抽樣。
+    """Sample control cells directly, with replacement.
 
-    同樣預測「擾動無效應」, 但保留真實的 count 結構 —— dropout 模式、
-    細胞週期階段、guide 之間的殘餘差異都跟著一起來。相對於 MeanBaseline
-    的 multinomial 噪音, 這個的細胞間異質性是真的。
+    Also predicts "the perturbation had no effect", but preserves the real count structure --
+    dropout patterns, cell-cycle stage and residual guide-to-guide variation all come along.
+    Compared with MeanBaseline's multinomial noise, this cell-to-cell heterogeneity is real.
     """
 
     name = "control_sample"
@@ -114,7 +115,7 @@ class ControlSampleModel(PerturbationModel):
         self.seed = seed
 
     def fit(self, train_sources: list[ad.AnnData]) -> None:
-        """zero-shot, 不需要訓練。"""
+        """Zero-shot; no training needed."""
 
     def predict(self, request: PredictionRequest) -> ad.AnnData:
         rng = np.random.default_rng(self.seed)

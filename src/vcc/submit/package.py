@@ -1,20 +1,23 @@
-"""把預測寫成可以餵給 `vcc prep` 的 h5ad。
+"""Write a prediction out as an h5ad that `vcc prep` can be fed.
 
-## 為什麼要串流
+## Why it has to stream
 
-一份提交是 360,000 × 18,533。真實細胞每顆約 6,000 個非零值, 所以整份約
-**21.6 億個 stored entries ≈ 17 GB** (float32 資料 + int32 索引)。這符合官方
-47.5 億的上限, 但在 8 GB 的機器上連單一 context (5.8 GB) 都放不進記憶體。
+One submission is 360,000 x 18,533. Real cells carry about 6,000 non-zeros each, so the whole
+thing is about **2.16 billion stored entries ~ 17 GB** (float32 data + int32 indices). That is
+within the official cap of 4.75 billion, but on an 8 GB machine even a single context (5.8 GB) does
+not fit in memory.
 
-所以這裡不用 `ad.concat` —— 改成逐塊寫進 HDF5 的可增長資料集, 記憶體只需要
-一塊的大小。indptr 與 obs 標籤留在記憶體裡, 那些很小 (360,001 個 int64 約 2.9 MB)。
+So this does not use `ad.concat` -- it writes block by block into growable HDF5 datasets, which
+only needs one block's worth of memory. indptr and the obs labels stay in memory; they are tiny
+(360,001 int64 values is about 2.9 MB).
 
-## 絕不重排 context 標籤
+## Never rearrange the context labels
 
-官方 CLI 指南的原話: 標籤決定這顆細胞跟哪一份 held-out 資料比對, 弄反了
-「每個指標都會退化到接近隨機, 看起來像模型很弱而不是有 bug」, 而且
-**分數不會告訴你標籤搞錯了**。所以 `add()` 一律要求明講 context, 而且
-context 是從對照檔的 `obs["context"]` 讀出來的, 不是我們自己編的字串。
+Straight from the official CLI guide: the label decides which held-out dataset a cell is
+compared against, and getting it wrong means "every metric degrades towards random, which looks
+like a weak model rather than a bug" -- and **the score will not tell you the labels are wrong**.
+So `add()` always requires the context to be stated explicitly, and that context is read out of
+the control file's `obs["context"]` rather than being a string we invented.
 """
 
 from __future__ import annotations
@@ -38,22 +41,22 @@ from vcc.contracts import (
     GeneSpace,
 )
 
-#: 一次寫進 HDF5 的細胞數。20,000 顆 × 6,000 nnz × 8 bytes 約 960 MB。
+#: Cells written to HDF5 at a time. 20,000 cells x 6,000 nnz x 8 bytes is about 960 MB.
 BLOCK = 20_000
 
 
 def context_label(control: ad.AnnData) -> str:
-    """從對照檔讀出 context 標籤 —— 不要自己打字串。"""
+    """Read the context label out of the control file -- never type the string yourself."""
     if CONTEXT_COL not in control.obs:
-        raise ValueError(f"對照檔缺少 obs['{CONTEXT_COL}']")
+        raise ValueError(f"the control file is missing obs['{CONTEXT_COL}']")
     labels = set(control.obs[CONTEXT_COL].astype(str))
     if len(labels) != 1:
-        raise ValueError(f"對照檔含多個 context: {sorted(labels)}")
+        raise ValueError(f"the control file contains multiple contexts: {sorted(labels)}")
     return labels.pop()
 
 
 class SubmissionWriter:
-    """逐塊把預測寫成 h5ad, 記憶體只需要一塊的大小。
+    """Write the prediction out block by block, needing only one block's worth of memory.
 
     with SubmissionWriter(path, gene_space) as w:
         for ctx, pred in ...:
@@ -74,10 +77,10 @@ class SubmissionWriter:
         grp = self._h5.create_group("X")
         grp.attrs["encoding-type"] = "csr_matrix"
         grp.attrs["encoding-version"] = "0.1.0"
-        # 壓縮不是可有可無的。實測完整提交 (360,000 cells):
-        #   無壓縮 17.1 GB / 10s    lzf 12.0 GB / 30s
-        #   gzip-1  5.0 GB / 163s   gzip-4 4.3 GB / 274s
-        # gzip-1 省下 12 GB 只花 2.7 分鐘; 再往上壓 CP 值就掉了。
+        # Compression is not optional. Measured on a full submission (360,000 cells):
+        #   none    17.1 GB / 10s    lzf 12.0 GB / 30s
+        #   gzip-1   5.0 GB / 163s   gzip-4 4.3 GB / 274s
+        # gzip-1 saves 12 GB for 2.7 minutes; compressing harder stops being worth it.
         self._data = grp.create_dataset(
             "data",
             shape=(0,),
@@ -98,15 +101,17 @@ class SubmissionWriter:
         )
 
     def add(self, pred: ad.AnnData, *, context: str) -> None:
-        """加入一個 context 的預測。`context` 必須來自對照檔, 見模組說明。"""
+        """Add one context's prediction. `context` must come from the control file; see the module
+        docstring.
+        """
         if list(pred.var_names) != list(self.gene_space.genes):
-            raise ValueError("基因順序與 gene_space 不符")
+            raise ValueError("gene order does not match gene_space")
         if pred.X is None:
-            raise ValueError("pred.X 是 None")
+            raise ValueError("pred.X is None")
 
         labels = pred.obs[PERT_COL].astype(str)
         if CONTROL_LABEL in set(labels):
-            raise ValueError(f"提交檔不可含 {CONTROL_LABEL} 列")
+            raise ValueError(f"submissions must not contain {CONTROL_LABEL} rows")
 
         X = sparse.csr_matrix(pred.X)
         X.eliminate_zeros()
@@ -132,7 +137,7 @@ class SubmissionWriter:
         n_obs = len(self._perts)
         if n_obs == 0:
             self._h5.close()
-            raise ValueError("沒有加入任何預測")
+            raise ValueError("no predictions were added")
 
         grp = self._h5["X"]
         grp.attrs["shape"] = np.array([n_obs, N_GENES], dtype="int64")
@@ -176,14 +181,14 @@ class SubmissionWriter:
 
 
 def check_caps(stats: dict[str, float]) -> list[str]:
-    """回傳違反官方上限的項目。空 list 代表通過。"""
+    """Return the official caps that were violated. An empty list means it passed."""
     problems = []
     if stats["n_obs"] > 400_000:
-        problems.append(f"總細胞數 {stats['n_obs']:,.0f} > 400,000")
+        problems.append(f"total cells {stats['n_obs']:,.0f} > 400,000")
     if stats["stored_entries"] > MAX_STORED_ENTRIES:
         problems.append(f"stored entries {stats['stored_entries']:,.0f} > {MAX_STORED_ENTRIES:,}")
     if stats["max_library_size"] > MAX_COUNTS_PER_CELL:
         problems.append(
-            f"最大 library size {stats['max_library_size']:,.0f} > {MAX_COUNTS_PER_CELL:,}"
+            f"max library size {stats['max_library_size']:,.0f} > {MAX_COUNTS_PER_CELL:,}"
         )
     return problems

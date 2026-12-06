@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""把 notebooks/ 裡的 `# %%` 腳本執行後輸出成可分享的單檔 HTML。
+"""Execute the `# %%` scripts in notebooks/ and render them as shareable single-file HTML.
 
-    uv run python scripts/90_render_report.py                    # 全部
-    uv run python scripts/90_render_report.py 01_explore_controls  # 指定一支
+    uv run python scripts/90_render_report.py                    # all of them
+    uv run python scripts/90_render_report.py 01_explore_controls  # just one
 
-為什麼不直接叫使用者跑 jupytext/nbconvert:
-  - 執行順序與逾時要固定, 兩人跑出來的報告才可比
-  - 圖表要 base64 內嵌成單檔, 傳給別人不會缺圖
-  - 產生物固定放 reports/ 並排除在版控外 (HTML 內嵌圖片會很大)
+Why not just tell people to run jupytext/nbconvert themselves:
+  - execution order and timeouts must be fixed, or the two of us get incomparable reports
+  - figures must be inlined as base64 in a single file, so nothing is missing when shared
+  - output goes to a fixed reports/ directory, excluded from version control (inlined images are
+  large)
 """
 
 from __future__ import annotations
@@ -36,7 +37,7 @@ def render(src: Path, keep_ipynb: bool = False) -> Path:
     ExecutePreprocessor(timeout=TIMEOUT_SEC, kernel_name="python3").preprocess(
         nb, {"metadata": {"path": str(REPO_ROOT)}}
     )
-    print(f"  執行完成 {time.time() - started:.0f}s")
+    print(f"  finished in {time.time() - started:.0f}s")
 
     OUTPUT_DIR.mkdir(exist_ok=True)
     if keep_ipynb:
@@ -57,8 +58,10 @@ def render(src: Path, keep_ipynb: bool = False) -> Path:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("names", nargs="*", help="notebook 檔名 (不含 .py)，省略則全部")
-    ap.add_argument("--keep-ipynb", action="store_true", help="同時保留 .ipynb")
+    ap.add_argument(
+        "names", nargs="*", help="notebook filenames (without .py); all of them if omitted"
+    )
+    ap.add_argument("--keep-ipynb", action="store_true", help="also keep the .ipynb")
     args = ap.parse_args()
 
     sources = (
@@ -68,10 +71,10 @@ def main() -> int:
     )
     missing = [s for s in sources if not s.exists()]
     if missing:
-        print("找不到:", ", ".join(str(m) for m in missing), file=sys.stderr)
+        print("not found:", ", ".join(str(m) for m in missing), file=sys.stderr)
         return 1
     if not sources:
-        print("notebooks/ 裡沒有 .py", file=sys.stderr)
+        print("no .py files in notebooks/", file=sys.stderr)
         return 1
 
     for src in sources:

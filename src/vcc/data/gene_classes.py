@@ -1,14 +1,14 @@
-"""基因的功能分類。目前只有「是不是序列專一性轉錄因子」。
+"""Functional classification of genes. Currently only "is it a sequence-specific TF".
 
-為什麼需要: 2026-09-17 量到 **TF 標的的跨細胞株轉移顯著比非 TF 差**
-(中位 r 0.041 vs 0.099, Mann-Whitney p=0.00046)。這個切分同時被
-`scripts/05_tf_transfer.py` 與 `scripts/06_tf_subset_scores.py` 使用,
-所以放在這裡而不是各自複製一份。
+Why this is needed: on 2026-09-17 we measured that **cross-cell-line transfer is significantly
+worse for TF targets than for non-TFs** (median r 0.041 vs 0.099, Mann-Whitney p=0.00046).
+This split is used by both `scripts/05_tf_transfer.py` and `scripts/06_tf_subset_scores.py`,
+so it lives here instead of being copied into each.
 
-分類是**人工核對的**, 不是查資料庫 —— 官方 300 個標的的規模夠小,
-而引入 Lambert 2018 之類的外部清單會多一個下載相依與版本問題。
-鋅指家族用字首規則涵蓋: ZNF* / ZKSCAN* / ZBTB* / ZFP* 在人類基因組裡
-幾乎都是 C2H2 型轉錄因子。
+The classification is **checked by hand**, not looked up in a database -- 300 official targets
+is a small enough set, and pulling in an external list like Lambert 2018 would add a download
+dependency and a versioning problem. The zinc-finger families are covered by a prefix rule:
+ZNF* / ZKSCAN* / ZBTB* / ZFP* are almost all C2H2-type TFs in the human genome.
 """
 
 from __future__ import annotations
@@ -16,10 +16,10 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 
-#: 字首即可判定的 C2H2 鋅指家族。
+#: Zinc-finger C2H2 families decidable from the prefix alone.
 ZINC_FINGER = re.compile(r"^(ZNF\d|ZKSCAN\d?|ZBTB\d|ZFP\d)")
 
-#: 不屬於鋅指家族、但確定是序列專一性 TF 的標的。
+#: Targets outside the zinc-finger families that are definitely sequence-specific TFs.
 TF_EXPLICIT = frozenset(
     {
         "BCL6",
@@ -48,9 +48,9 @@ TF_EXPLICIT = frozenset(
     }
 )
 
-#: 染色質修飾與轉錄輔因子。**不是**序列專一性 TF —— 它們不直接認 motif,
-#: 所以 CellOracle 這類 motif-based GRN 工具也涵蓋不到。分開記是為了讓
-#: 「TF 佔多少」這個問題有一個不含糊的答案。
+#: Chromatin modifiers and transcriptional co-factors. **Not** sequence-specific TFs -- they do
+#: not read motifs directly, so motif-based GRN tools like CellOracle do not cover them either.
+#: Tracked separately so that "what fraction are TFs" has one unambiguous answer.
 CHROMATIN_COFACTOR = frozenset(
     {
         "ANP32B",
@@ -102,13 +102,13 @@ CHROMATIN_COFACTOR = frozenset(
 
 
 def is_transcription_factor(symbol: str) -> bool:
-    """序列專一性轉錄因子嗎？染色質輔因子回傳 False。"""
+    """Is this a sequence-specific transcription factor? Chromatin co-factors return False."""
     s = symbol.upper()
     return bool(ZINC_FINGER.match(s)) or s in TF_EXPLICIT
 
 
 def split_by_tf(symbols: Iterable[str]) -> tuple[list[str], list[str]]:
-    """切成 (TF, 非 TF) 兩份, 各自保留原始大小寫與順序。"""
+    """Split into (TF, non-TF), each keeping the original casing and order."""
     syms = list(symbols)
     tf = [s for s in syms if is_transcription_factor(s)]
     non_tf = [s for s in syms if not is_transcription_factor(s)]
@@ -116,7 +116,7 @@ def split_by_tf(symbols: Iterable[str]) -> tuple[list[str], list[str]]:
 
 
 def composition(symbols: Iterable[str]) -> dict[str, int]:
-    """三分類計數, 用來回答「TF 佔多少」。"""
+    """Three-way counts, to answer "what fraction are TFs"."""
     syms = [str(s) for s in symbols]
     tf = [s for s in syms if is_transcription_factor(s)]
     chrom = [s for s in syms if not is_transcription_factor(s) and s.upper() in CHROMATIN_COFACTOR]

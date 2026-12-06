@@ -1,6 +1,6 @@
-# contracts.py 是兩人之間的介面契約 —— 改它一定要雙方 review
+# contracts.py is the interface contract between the two of us -- changes always need both reviews
 /src/vcc/contracts.py    @angela81ku @yuehcode
 /tests/test_contracts.py @angela81ku @yuehcode
 
-# 基因空間凍結後不再改
+# Frozen once the gene space is fixed; no further changes
 /data/reference/         @angela81ku @yuehcode

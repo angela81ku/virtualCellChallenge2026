@@ -1,4 +1,6 @@
-"""Delta 查表模型與查表建構的測試。用合成的 pseudo-bulk，不需要 357 MB 的公開資料。"""
+"""Tests for the delta lookup model and table construction. Synthetic pseudo-bulk; no 357 MB public
+dataset needed.
+"""
 
 from __future__ import annotations
 
@@ -30,7 +32,9 @@ from vcc.models.delta_lookup import DeltaLookupModel
 
 @pytest.fixture(scope="module")
 def fake_bulk(tmp_path_factory, gene_space: GeneSpace, targets: list[str]) -> Path:
-    """仿 Replogle pseudo-bulk：3 個對照 + 4 個擾動，其中一個把已知基因打下去。"""
+    """Mimic Replogle pseudo-bulk: 3 controls + 4 perturbations, one of which knocks a known gene
+    down.
+    """
     rng = np.random.default_rng(0)
     src_genes = list(gene_space.genes[:500]) + ["NOT_IN_OUR_SPACE"]
     subs = targets[:4]
@@ -42,8 +46,8 @@ def fake_bulk(tmp_path_factory, gene_space: GeneSpace, targets: list[str]) -> Pa
         names.append(f"{900 + i}_non-targeting_non-targeting_non-targeting")
     for i, t in enumerate(subs):
         eff = base.copy()
-        eff[10:20] *= 0.25  # 已知的下調
-        eff[30:40] *= 4.0  # 已知的上調
+        eff[10:20] *= 0.25  # a known downregulation
+        eff[30:40] *= 4.0  # a known upregulation
         rows.append(eff)
         names.append(f"{i}_{t}_P1P2_ENSG0000000{i}")
 
@@ -71,7 +75,7 @@ def table(fake_bulk: Path, gene_space: GeneSpace) -> DeltaTable:
     return build_delta_table(fake_bulk, gene_space)
 
 
-# ── 查表建構 ────────────────────────────────────────────
+# -- Table construction ---------------------------------
 
 
 def test_perturbation_symbol() -> None:
@@ -89,7 +93,7 @@ def test_table_shape(table: DeltaTable, gene_space: GeneSpace, targets: list[str
 
 
 def test_only_source_genes_covered(table: DeltaTable) -> None:
-    """來源沒量到的基因必須是 0，不能捏造。"""
+    """Genes the source never measured must be 0, never invented."""
     assert table.covered_genes.sum() == 500
     assert not table.covered_genes[500:].any()
     for vec in table.log2fc.values():
@@ -97,10 +101,10 @@ def test_only_source_genes_covered(table: DeltaTable) -> None:
 
 
 def test_known_effects_recovered(table: DeltaTable) -> None:
-    """人工放進去的上下調要被算出來，方向與大小都對。"""
+    """The up- and downregulation put in by hand must come back out, in both direction and size."""
     vec = next(iter(table.log2fc.values()))
-    assert np.all(vec[10:20] < -1.0)  # 打到 0.25 倍 ≈ log2 -2
-    assert np.all(vec[30:40] > 1.0)  # 放大 4 倍 ≈ log2 +2
+    assert np.all(vec[10:20] < -1.0)  # knocked to 0.25x ~ log2 -2
+    assert np.all(vec[30:40] > 1.0)  # amplified 4x ~ log2 +2
     untouched = np.r_[0:10, 20:30, 40:500]
     assert np.abs(vec[untouched]).max() < 0.5
 
@@ -122,11 +126,11 @@ def test_rejects_bulk_without_controls(tmp_path: Path, gene_space: GeneSpace) ->
     )
     path = tmp_path / "no_ctrl.h5ad"
     adata.write_h5ad(path)
-    with pytest.raises(ValueError, match="對照"):
+    with pytest.raises(ValueError, match="control rows"):
         build_delta_table(path, gene_space)
 
 
-# ── 模型 ────────────────────────────────────────────────
+# -- The model ------------------------------------------
 
 
 @pytest.fixture
@@ -148,12 +152,12 @@ def test_satisfies_contract(table: DeltaTable, request_: PredictionRequest) -> N
 
 
 def test_fit_requires_table(request_: PredictionRequest) -> None:
-    with pytest.raises(ValueError, match="沒有 delta 查表"):
+    with pytest.raises(ValueError, match="no delta lookup table"):
         DeltaLookupModel(None).fit([])
 
 
 def test_unknown_target_is_left_unchanged(table: DeltaTable) -> None:
-    """查不到的 target 一律 factor = 1 —— 寧可不動也不要猜錯方向。"""
+    """A target with no entry always gets factor = 1 -- better that than a wrong direction."""
     m = DeltaLookupModel(table)
     assert np.all(m.factors("NOT_A_REAL_GENE", N_GENES) == 1.0)
 
@@ -166,7 +170,7 @@ def test_uncovered_genes_unchanged(table: DeltaTable) -> None:
 
 
 def test_direction_is_applied(table: DeltaTable, request_: PredictionRequest) -> None:
-    """下調的基因總量要真的變少，上調的要變多。"""
+    """Downregulated genes' totals must really fall, and upregulated ones must rise."""
     m = DeltaLookupModel(table, seed=0)
     m.fit([])
     pred = m.predict(request_)
@@ -206,7 +210,7 @@ def test_deterministic(table: DeltaTable, request_: PredictionRequest) -> None:
 
 
 def test_targets_get_different_predictions(table: DeltaTable, request_: PredictionRequest) -> None:
-    """pds 的前提：不同擾動的預測必須不一樣。"""
+    """The premise of pds: different perturbations must get different predictions."""
     m = DeltaLookupModel(table, seed=0)
     m.fit([])
     pred = m.predict(request_)
@@ -217,11 +221,11 @@ def test_targets_get_different_predictions(table: DeltaTable, request_: Predicti
     assert not np.array_equal(a, b)
 
 
-# ── 零值上調 ────────────────────────────────────────────
+# -- Zero upregulation ----------------------------------
 
 
 def test_zero_upregulation_adds_counts(table: DeltaTable, request_: PredictionRequest) -> None:
-    """關閉時原本是 0 的基因留在 0；開啟時上調的基因會冒出 counts。"""
+    """Off: genes that started at 0 stay at 0. On: upregulated genes gain counts."""
     off = DeltaLookupModel(table, seed=0)
     on = DeltaLookupModel(table, allow_zero_upregulation=True, seed=0)
     off.fit([])
@@ -230,7 +234,7 @@ def test_zero_upregulation_adds_counts(table: DeltaTable, request_: PredictionRe
 
     up = np.flatnonzero(off.factors(request_.targets[0], N_GENES) > 1.5)
     assert up.size > 0
-    # 開啟後在上調的基因上, 非零的細胞數應該增加
+    # Once on, the number of non-zero cells should rise for the upregulated genes
     nz_off = (np.asarray(a[:, up].X.todense()) > 0).sum()
     nz_on = (np.asarray(b[:, up].X.todense()) > 0).sum()
     assert nz_on > nz_off
@@ -255,7 +259,7 @@ def test_zero_upregulation_keeps_integers(table: DeltaTable, request_: Predictio
 def test_zero_upregulation_does_not_explode_density(
     table: DeltaTable, request_: PredictionRequest
 ) -> None:
-    """補值不能把矩陣變稠密 —— 官方有 stored-entries 上限。"""
+    """Filling must not densify the matrix -- the organisers cap stored entries."""
     off = DeltaLookupModel(table, seed=0)
     on = DeltaLookupModel(table, allow_zero_upregulation=True, seed=0)
     off.fit([])
@@ -267,7 +271,7 @@ def test_zero_upregulation_does_not_explode_density(
 def test_min_added_counts_threshold_controls_additions(
     table: DeltaTable, request_: PredictionRequest
 ) -> None:
-    """門檻拉高就應該補得更少。"""
+    """Raising the threshold should fill less."""
     low = DeltaLookupModel(table, allow_zero_upregulation=True, min_added_counts=0.01, seed=0)
     high = DeltaLookupModel(table, allow_zero_upregulation=True, min_added_counts=10.0, seed=0)
     low.fit([])
@@ -278,24 +282,27 @@ def test_min_added_counts_threshold_controls_additions(
 def test_zero_upregulation_does_not_change_sampled_cells(
     table: DeltaTable, request_: PredictionRequest
 ) -> None:
-    """開關這個選項不可以改變抽到哪些對照細胞。
+    """Toggling this option must not change which control cells get drawn.
 
-    否則 A/B 比較時, 差異裡會混進「抽到不同細胞」的雜訊 —— 我們就分不出
-    改善是來自這個功能還是來自運氣。
+    Otherwise an A/B comparison mixes "different cells" noise into the difference, and we cannot
+    tell whether an improvement came from this feature or from luck.
     """
     off = DeltaLookupModel(table, seed=0)
     on = DeltaLookupModel(table, allow_zero_upregulation=True, min_added_counts=1e9, seed=0)
     off.fit([])
     on.fit([])
-    # 門檻設到天文數字 -> 實際上補不了任何值 -> 兩者應完全相同
+    # Threshold set astronomically high -> nothing can actually be added -> the two must be
+    # identical
     assert (off.predict(request_).X != on.predict(request_).X).nnz == 0
 
 
-# ── 反應異質性 ──────────────────────────────────────────
+# -- Response heterogeneity ------------------------------
 
 
 def test_responder_fraction_default_is_all(table: DeltaTable, request_: PredictionRequest) -> None:
-    """預設 1.0 必須與舊行為位元相同 —— 否則所有先前的 mock 結果都失效。"""
+    """The default of 1.0 must be bit-identical to the old behaviour -- otherwise every earlier mock
+    result is void.
+    """
     a = DeltaLookupModel(table, seed=0)
     b = DeltaLookupModel(table, responder_fraction=1.0, seed=0)
     a.fit([])
@@ -306,7 +313,7 @@ def test_responder_fraction_default_is_all(table: DeltaTable, request_: Predicti
 def test_responder_fraction_reduces_mean_effect(
     table: DeltaTable, request_: PredictionRequest
 ) -> None:
-    """有反應的細胞變少, 擾動的平均效應應該變小。"""
+    """With fewer responding cells, the perturbation's mean effect should shrink."""
     full = DeltaLookupModel(table, responder_fraction=1.0, seed=0)
     half = DeltaLookupModel(table, responder_fraction=0.5, seed=0)
     full.fit([])
@@ -323,8 +330,8 @@ def test_responder_fraction_reduces_mean_effect(
 
 
 def test_responders_keep_full_signal(table: DeltaTable, request_: PredictionRequest) -> None:
-    """跟均勻 shrinkage 的差別: 有反應的細胞拿到**完整**的 fold change, 沒反應的
-    完全不動 —— 而不是每顆都拿到一半。"""
+    """The difference from uniform shrinkage: responding cells get the **full** fold change and
+    non-responders are untouched -- rather than every cell getting half."""
     m = DeltaLookupModel(table, responder_fraction=0.5, seed=0)
     m.fit([])
     pred = m.predict(request_)
@@ -334,8 +341,8 @@ def test_responders_keep_full_signal(table: DeltaTable, request_: PredictionRequ
     down = np.flatnonzero((f < 0.5) & table.covered_genes)[:20]
     assert down.size > 0
 
-    # 跟原始對照細胞比: 有些細胞在下調基因上總量明顯變少 (responder),
-    # 有些幾乎沒變 (non-responder) —— 應該呈現雙峰而非全部一致
+    # Against the original control cells: some cells drop clearly in total over the downregulated
+    # genes (responders) and some barely move (non-responders) -- it should be bimodal, not uniform
     basal_mean = np.asarray(request_.basal.X[:, down].sum(axis=1)).ravel().mean()
     per_cell = np.asarray(pred.X[rows][:, down].sum(axis=1)).ravel()
     strongly_down = (per_cell < 0.6 * basal_mean).sum()
@@ -346,13 +353,14 @@ def test_responders_keep_full_signal(table: DeltaTable, request_: PredictionRequ
 def test_responder_fraction_does_not_change_sampled_cells(
     table: DeltaTable, request_: PredictionRequest
 ) -> None:
-    """挑 responder 用獨立 RNG, 不可以改變抽到哪些對照細胞。"""
+    """Picking responders uses an independent RNG and must not change which cells are drawn."""
     a = DeltaLookupModel(table, responder_fraction=1.0, seed=0)
     b = DeltaLookupModel(table, responder_fraction=0.5, seed=0)
     a.fit([])
     b.fit([])
     pa, pb = a.predict(request_), b.predict(request_)
-    # 沒被 delta 碰到的基因 (未覆蓋) 兩邊必須完全一致 -> 證明抽的是同一批細胞
+    # Genes the delta never touched (uncovered) must be identical on both sides -> proves the same
+    # cells were drawn
     unc = ~table.covered_genes
     assert (pa[:, unc].X != pb[:, unc].X).nnz == 0
 
@@ -371,15 +379,17 @@ def test_responder_fraction_validated(table: DeltaTable, bad: float) -> None:
         DeltaLookupModel(table, responder_fraction=bad)
 
 
-# ── 隨機取整 ────────────────────────────────────────────
+# -- Stochastic rounding --------------------------------
 
 
 def test_stochastic_rounding_is_on_by_default(
     table: DeltaTable, request_: PredictionRequest
 ) -> None:
-    """2026-09-17 起預設開啟 —— 兩個 holdout 都量到改善, 見模組 docstring。
+    """On by default since 2026-09-17 -- both holdouts measured an improvement, see the module
+    docstring.
 
-    在此之前產生的 mock 分數只與 `np.rint` 版本可比, 不要跨版本比絕對值。
+    Mock scores produced before that are only comparable with the `np.rint` version; do not compare
+    absolute values across versions.
     """
     default = DeltaLookupModel(table, seed=0)
     explicit = DeltaLookupModel(table, stochastic_rounding=True, seed=0)
@@ -391,7 +401,7 @@ def test_stochastic_rounding_is_on_by_default(
 
 
 def test_stochastic_rounding_keeps_integers(table: DeltaTable, request_: PredictionRequest) -> None:
-    """提交檔必須是非負整數 —— 隨機取整不能破壞這一點。"""
+    """Submissions must be non-negative integers -- stochastic rounding must not break that."""
     model = DeltaLookupModel(table, stochastic_rounding=True, seed=0)
     model.fit([])
     data = sparse.csr_matrix(model.predict(request_).X).data
@@ -400,11 +410,12 @@ def test_stochastic_rounding_keeps_integers(table: DeltaTable, request_: Predict
 
 
 def test_stochastic_rounding_preserves_expectation(table: DeltaTable) -> None:
-    """隨機取整不應該有系統性偏誤, `np.rint` 有。
+    """Stochastic rounding should have no systematic bias, whereas `np.rint` does.
 
-    構造一個每格都是 x.5 的情形: rint 會**全部**進位 (banker's rounding 之外的
-    numpy 行為是往偶數靠), 隨機取整則期望值守恆。這是整個想法的根據 ——
-    真實資料裡低 count 基因的小幅 fold change 會被確定性取整整批抹掉。
+    Construct a case where every entry is x.5: rint rounds **all** of them one way (numpy's
+    behaviour outside banker's rounding is towards even), while stochastic rounding conserves the
+    expectation. This is the whole basis of the idea -- in real data, small fold changes on
+    low-count genes get wiped out wholesale by deterministic rounding.
     """
     block = sparse.csr_matrix(np.full((400, 50), 3.0, dtype=np.float32))
     factors = np.full(50, 1.15, dtype=np.float32)  # 3 * 1.15 = 3.45
@@ -415,17 +426,17 @@ def test_stochastic_rounding_preserves_expectation(table: DeltaTable) -> None:
         block.copy(), factors, responders, np.random.default_rng(0)
     )
     want = 3.45
-    assert det.data.mean() == 3.0  # 確定性取整: 效應完全消失
-    assert abs(sto.data.mean() - want) < 0.02  # 隨機取整: 期望值守恆
+    assert det.data.mean() == 3.0  # deterministic rounding: the effect vanishes entirely
+    assert abs(sto.data.mean() - want) < 0.02  # stochastic rounding: expectation conserved
 
 
 def test_stochastic_rounding_does_not_change_sampled_cells(
     table: DeltaTable, request_: PredictionRequest
 ) -> None:
-    """開啟它不可以改變抽到哪些對照細胞或哪些細胞有反應。
+    """Turning it on must not change which control cells are drawn or which cells respond.
 
-    用 factor 全 1 的 target 檢查: 這種 target 走不到 `_apply_factors`,
-    所以兩邊的 `rng` 狀態必須一致, 抽到的細胞才會相同。
+    Checked with a target whose factors are all 1: such a target never reaches `_apply_factors`,
+    so both sides' `rng` state must agree for the same cells to be drawn.
     """
     off = DeltaLookupModel(table, seed=0)
     on = DeltaLookupModel(table, stochastic_rounding=True, seed=0)
@@ -434,17 +445,17 @@ def test_stochastic_rounding_does_not_change_sampled_cells(
     a, b = off.predict(request_), on.predict(request_)
     unknown = [t for t in request_.targets if t.upper() not in table.log2fc]
     if not unknown:
-        pytest.skip("這個 fixture 的 target 全都查得到, 無法用這個方式檢查")
+        pytest.skip("every target in this fixture is in the table, so this check does not apply")
     mask_a = a.obs[PERT_COL].isin(unknown).to_numpy()
     mask_b = b.obs[PERT_COL].isin(unknown).to_numpy()
     assert (sparse.csr_matrix(a.X)[mask_a] != sparse.csr_matrix(b.X)[mask_b]).nnz == 0
 
 
-# ── 弱效應下限 ──────────────────────────────────────────
+# -- Weak-effect floor ----------------------------------
 
 
 def test_min_abs_log2fc_default_is_off(table: DeltaTable, request_: PredictionRequest) -> None:
-    """預設 0.0 必須與沒有這個選項時位元相同。"""
+    """The default of 0.0 must be bit-identical to not having the option at all."""
     a = DeltaLookupModel(table, seed=0)
     b = DeltaLookupModel(table, min_abs_log2fc=0.0, seed=0)
     a.fit([])
@@ -453,7 +464,7 @@ def test_min_abs_log2fc_default_is_off(table: DeltaTable, request_: PredictionRe
 
 
 def test_min_abs_log2fc_zeroes_weak_effects(table: DeltaTable) -> None:
-    """低於門檻的 log2FC 要變成 factor 1.0（不動），高於的原封不動。"""
+    """log2FC below the threshold becomes factor 1.0 (no change); above it is untouched."""
     target = next(iter(table.log2fc))
     loose = DeltaLookupModel(table, min_abs_log2fc=0.0, seed=0)
     tight = DeltaLookupModel(table, min_abs_log2fc=0.5, seed=0)
@@ -461,13 +472,13 @@ def test_min_abs_log2fc_zeroes_weak_effects(table: DeltaTable) -> None:
     b = tight.factors(target, N_GENES)
 
     weak = np.abs(np.log2(a)) < 0.5
-    assert np.allclose(b[weak], 1.0)  # 弱的被歸零
-    assert np.allclose(b[~weak], a[~weak])  # 強的不變
-    assert (b != 1.0).sum() < (a != 1.0).sum()  # 確實變少了
+    assert np.allclose(b[weak], 1.0)  # the weak ones are zeroed
+    assert np.allclose(b[~weak], a[~weak])  # the strong ones are unchanged
+    assert (b != 1.0).sum() < (a != 1.0).sum()  # there really are fewer
 
 
 def test_min_abs_log2fc_monotonically_reduces_changed_genes(table: DeltaTable) -> None:
-    """門檻越高，被改動的基因越少 —— 這是這個旋鈕唯一的作用。"""
+    """The higher the threshold, the fewer genes are modified -- that is this knob's only job."""
     target = next(iter(table.log2fc))
     counts = [
         (DeltaLookupModel(table, min_abs_log2fc=t, seed=0).factors(target, N_GENES) != 1.0).sum()
@@ -476,7 +487,7 @@ def test_min_abs_log2fc_monotonically_reduces_changed_genes(table: DeltaTable) -
     assert counts == sorted(counts, reverse=True)
 
 
-# ── 合併多個來源 ────────────────────────────────────────
+# -- Merging several sources ----------------------------
 
 
 def _fake_table(values: dict[str, list[float]], covered: list[bool]) -> DeltaTable:
@@ -488,15 +499,17 @@ def _fake_table(values: dict[str, list[float]], covered: list[bool]) -> DeltaTab
 
 
 def test_merge_averages_only_over_sources_that_measured_the_gene() -> None:
-    """只有一邊量到的基因**不可以被砍半** —— 那是把訊號往 0 拉, 不是平均。"""
+    """A gene measured on only one side **must not be halved** -- that drags signal towards 0, it is
+    not averaging.
+    """
     a = _fake_table({"G": [2.0, 2.0, 0.0]}, [True, True, False])
     b = _fake_table({"G": [4.0, 0.0, 6.0]}, [True, False, True])
     m = merge_delta_tables([a, b])
 
-    assert m.log2fc["G"][0] == pytest.approx(3.0)  # 兩邊都有 -> 平均
-    assert m.log2fc["G"][1] == pytest.approx(2.0)  # 只有 a 有 -> 用 a, 不打折
-    assert m.log2fc["G"][2] == pytest.approx(6.0)  # 只有 b 有 -> 用 b, 不打折
-    assert list(m.covered_genes) == [True, True, True]  # 覆蓋取聯集
+    assert m.log2fc["G"][0] == pytest.approx(3.0)  # on both sides -> averaged
+    assert m.log2fc["G"][1] == pytest.approx(2.0)  # only a has it -> use a, undiscounted
+    assert m.log2fc["G"][2] == pytest.approx(6.0)  # only b has it -> use b, undiscounted
+    assert list(m.covered_genes) == [True, True, True]  # coverage is the union
 
 
 def test_merge_keeps_targets_present_in_only_one_source() -> None:
@@ -516,21 +529,24 @@ def test_merge_of_one_table_is_identity() -> None:
 def test_merge_rejects_mismatched_gene_spaces() -> None:
     a = _fake_table({"G": [1.0, 0.0]}, [True, False])
     b = _fake_table({"G": [1.0, 0.0, 0.0]}, [True, False, False])
-    with pytest.raises(ValueError, match="基因空間"):
+    with pytest.raises(ValueError, match="gene-space"):
         merge_delta_tables([a, b])
 
 
 def test_merge_can_keep_the_first_sources_coverage() -> None:
-    """`expand_coverage=False`: 兩邊都有的就平均, 第二來源獨有的基因丟掉。
+    """`expand_coverage=False`: average what both sides have, drop genes unique to the second
+    source.
 
-    動機(2026-09-20 實測): 全量合併讓 `fid` 改善但 `nmae`/`reach` 變差 ——
-    新增覆蓋帶進來的是低品質的幅度估計。鎖住覆蓋可以只拿方向的收益。
+    Motivation (measured 2026-09-20): merging everything improved `fid` but worsened `nmae`/`reach`
+    --
+    the added coverage brought low-quality magnitude estimates with it. Pinning coverage keeps only
+    the gain in direction.
     """
     a = _fake_table({"G": [2.0, 2.0, 0.0]}, [True, True, False])
     b = _fake_table({"G": [4.0, 0.0, 6.0]}, [True, False, True])
     m = merge_delta_tables([a, b], expand_coverage=False)
 
-    assert list(m.covered_genes) == [True, True, False]  # 就是 a 的覆蓋
-    assert m.log2fc["G"][0] == pytest.approx(3.0)  # 兩邊都有 -> 平均
-    assert m.log2fc["G"][1] == pytest.approx(2.0)  # 只有 a -> 沿用
-    assert m.log2fc["G"][2] == pytest.approx(0.0)  # 只有 b -> 丟掉, 不動
+    assert list(m.covered_genes) == [True, True, False]  # exactly a's coverage
+    assert m.log2fc["G"][0] == pytest.approx(3.0)  # on both sides -> averaged
+    assert m.log2fc["G"][1] == pytest.approx(2.0)  # only a -> carried over
+    assert m.log2fc["G"][2] == pytest.approx(0.0)  # only b -> dropped, no change

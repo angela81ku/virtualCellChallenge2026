@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
-"""counts 轉換那一步的數值檢查。不需要 holdout 單細胞資料, 本機就能跑。
+"""Numerical checks on the counts conversion step. No holdout single-cell data needed; runs locally.
 
-三個檢查: 取整丟掉多少訊號、隨機取整會不會撞密度上限、library size 漂移多少。
+Three checks: how much signal rounding loses, whether stochastic rounding hits the density cap, and
+how far library size drifts.
 
-`delta_lookup` 把 fold change 乘上真實對照細胞後要轉回整數 counts。
-原本用 `np.rint`, 而那是**有偏的**: count=3 的基因乘 1.15 得 3.45,
-取整回 3 —— 效應完全消失。scRNA-seq 大多數基因就是低 count,
-所以被抹掉的正好是最常見的那些。
+`delta_lookup` multiplies the fold change into real control cells and then has to return to
+integer counts. It used `np.rint`, which is **biased**: a gene at count=3 times 1.15 gives 3.45,
+which rounds back to 3 -- the effect vanishes entirely. Most genes in scRNA-seq are exactly this
+low-count, so what gets erased is the most common case.
 
-隨機取整 (3.45 有 45% 機率變 4) 保住期望值。四個 DE 指標算的是
-聚合後的差異, 所以這正是它們看的東西。
+Stochastic rounding (3.45 becomes 4 with probability 45%) conserves the expectation. The four DE
+metrics measure the aggregated difference, which is exactly what this affects.
 
-這個檢查**不需要 holdout 單細胞資料**, 本機就能跑:
+This check **needs no holdout single-cell data** and runs locally:
 
     uv run python scripts/08_rounding_check.py
 """
@@ -36,7 +37,7 @@ from vcc.models.delta_lookup import DeltaLookupModel
 
 
 def signal_recovery(table, control: ad.AnnData, *, n_targets: int, n_cells: int, seed: int) -> None:
-    """意圖 vs 實際的 pseudo-bulk log2FC 相關, 兩種取整各算一次。"""
+    """Intended vs actual pseudo-bulk log2FC correlation, computed once per rounding mode."""
     X = sparse.csr_matrix(control.X)
     rng = np.random.default_rng(seed)
     det, sto = [], []
@@ -47,7 +48,7 @@ def signal_recovery(table, control: ad.AnnData, *, n_targets: int, n_cells: int,
         raw = block.multiply(factors[None, :]).tocsr()
 
         base = np.asarray(block.sum(axis=0)).ravel()
-        want = np.asarray(raw.sum(axis=0)).ravel()  # 取整前 = 意圖
+        want = np.asarray(raw.sum(axis=0)).ravel()  # before rounding = intended
 
         d = raw.copy()
         d.data = np.rint(d.data)
@@ -66,17 +67,18 @@ def signal_recovery(table, control: ad.AnnData, *, n_targets: int, n_cells: int,
         det.append(np.corrcoef(intended, lfc(np.asarray(d.sum(axis=0)).ravel()))[0, 1])
         sto.append(np.corrcoef(intended, lfc(np.asarray(s.sum(axis=0)).ravel()))[0, 1])
 
-    print(f"意圖 vs 實際的 pseudo-bulk log2FC 相關 ({len(det)} 個擾動 × {n_cells} 細胞)")
-    print(f"  np.rint (現在) {np.mean(det):.4f}   中位 {np.median(det):.4f}")
-    print(f"  隨機取整       {np.mean(sto):.4f}   中位 {np.median(sto):.4f}")
-    print(f"  回收的訊號     {np.mean(sto) - np.mean(det):+.4f}\n")
+    print(f"intended vs actual pseudo-bulk log2FC corr ({len(det)} perts x {n_cells} cells)")
+    print(f"  np.rint (current) {np.mean(det):.4f}   median {np.median(det):.4f}")
+    print(f"  stochastic        {np.mean(sto):.4f}   median {np.median(sto):.4f}")
+    print(f"  signal recovered  {np.mean(sto) - np.mean(det):+.4f}\n")
 
 
 def density(table, control: ad.AnnData, targets: list[str], *, n_cells: int, seed: int) -> None:
-    """隨機取整會不會把矩陣弄稠密到撞上官方的 stored-entries 上限?
+    """Does stochastic rounding densify the matrix into the official stored-entries cap?
 
-    風險來自 `rint` 把 0.4 直接歸零(移除該格), 隨機取整有 40% 機率留成 1。
-    但它兩邊都作用 —— 0.9 在 rint 下保留成 1, 隨機取整有 10% 機率歸零。
+    The risk comes from `rint` zeroing 0.4 outright (removing that entry) while stochastic rounding
+    keeps it as 1 with probability 40%. But it cuts both ways -- 0.9 survives as 1 under rint and
+    stochastic rounding zeroes it with probability 10%.
     """
     request = PredictionRequest(
         basal=control,
@@ -86,9 +88,9 @@ def density(table, control: ad.AnnData, targets: list[str], *, n_cells: int, see
         n_cells_per_target=dict.fromkeys(targets, n_cells),
     )
     cap = MAX_STORED_ENTRIES / TOTAL_SUBMISSION_CELLS
-    print(f"官方上限 {cap:,.0f} stored/cell")
-    print(f"{'模式':16s}{'stored/cell':>13s}{'佔上限':>9s}{'中位 library':>14s}")
-    for label, flag in (("np.rint (現在)", False), ("隨機取整", True)):
+    print(f"official cap {cap:,.0f} stored/cell")
+    print(f"{'mode':16s}{'stored/cell':>13s}{'% of cap':>9s}{'median library':>14s}")
+    for label, flag in (("np.rint (current)", False), ("stochastic", True)):
         model = DeltaLookupModel(table, stochastic_rounding=flag, seed=seed)
         model.fit([])
         X = sparse.csr_matrix(model.predict(request).X)
@@ -98,21 +100,22 @@ def density(table, control: ad.AnnData, targets: list[str], *, n_cells: int, see
 
     ctl = sparse.csr_matrix(control.X)
     ctl_lib = np.median(np.asarray(ctl.sum(axis=1)).ravel())
-    print(f"{'對照細胞本身':16s}{ctl.nnz / ctl.shape[0]:>13,.0f}{'—':>9s}{ctl_lib:>14,.0f}")
+    print(f"{'control cells':16s}{ctl.nnz / ctl.shape[0]:>13,.0f}{'-':>9s}{ctl_lib:>14,.0f}")
 
 
 def library_drift(
     table, control: ad.AnnData, targets: list[str], *, n_cells: int, seed: int
 ) -> None:
-    """套用 fold change 之後每顆細胞的 library size 漂移多少?
+    """How far does each cell's library size drift after the fold change is applied?
 
-    理論上的疑慮是真的: log2FC 是從 **CPM** 算的(比例的變化), 卻被當成
-    **絕對 count 乘數**套用, 沒有再正規化回去 —— 兩者不一致, 會疊上一層
-    人工的 library 漂移。真實 scRNA-seq 不會這樣: library size 由定序深度
-    決定, 不是生物量。
+    The theoretical worry is real: log2FC is computed from **CPM** (a change in proportion) but
+    applied as an **absolute count multiplier** with no renormalisation -- the two are inconsistent
+    and layer on an artificial library drift. Real scRNA-seq does not work that way: library size
+    is set by sequencing depth, not by biological amount.
 
-    但 2026-09-18 實測漂移中位只有 0.9993, 偏離 >10% 的擾動掛零 ——
-    因為 CPM 導出的 log2FC 本身就大致組成平衡。**所以不做 library 守恆。**
+    But measured on 2026-09-18 the median drift is only 0.9993, with zero perturbations deviating
+    by more than 10% -- because CPM-derived log2FC is itself roughly composition-balanced.
+    **So we do not conserve library size.**
     """
     X = sparse.csr_matrix(control.X)
     rng = np.random.default_rng(seed)
@@ -127,16 +130,16 @@ def library_drift(
         ratios.append(np.median(after / before))
 
     r = np.array(ratios)
-    print(f"\nlibrary size 漂移 ({len(r)} 個有查表的擾動 × {n_cells} 細胞)")
+    print(f"\nlibrary size drift ({len(r)} perturbations with table entries x {n_cells} cells)")
     print(
-        f"  套用後/套用前  中位 {np.median(r):.4f}   p5 {np.percentile(r, 5):.4f}"
+        f"  after/before   median {np.median(r):.4f}   p5 {np.percentile(r, 5):.4f}"
         f"   p95 {np.percentile(r, 95):.4f}"
     )
     for threshold in (0.05, 0.10, 0.20):
         over = np.abs(r - 1) > threshold
-        print(f"  偏離 >{threshold:.0%}  {over.sum():4d} 個 ({over.mean():.1%})")
-    print("  → 漂移遠小於對照細胞本身的 library 跨度(p5-p95 約 5.7 倍),")
-    print("    在整數取整前就消失了。不值得做 library 守恆。")
+        print(f"  deviating >{threshold:.0%}  {over.sum():4d} ({over.mean():.1%})")
+    print("  -> the drift is far smaller than the control cells' own library spread (5.7x),")
+    print("     and disappears before integer rounding. Library conservation is not worth it.")
 
 
 def main() -> int:
@@ -144,15 +147,25 @@ def main() -> int:
     ap.add_argument("--k562", type=Path, default=Path("data/public/K562_gwps_raw_bulk.h5ad"))
     ap.add_argument("--control", type=Path, default=Path("data/controls/context_A.h5ad"))
     ap.add_argument("--perts", type=Path, default=Path("data/reference/pert_counts.csv"))
-    ap.add_argument("--n-targets", type=int, default=60, help="訊號回收用幾個擾動估")
-    ap.add_argument("--n-cells", type=int, default=400, help="訊號回收用的每擾動細胞數")
+    ap.add_argument(
+        "--n-targets", type=int, default=60, help="perturbations used to estimate signal recovery"
+    )
+    ap.add_argument(
+        "--n-cells", type=int, default=400, help="cells per perturbation for signal recovery"
+    )
     ap.add_argument(
         "--density-cells",
         type=int,
         default=40,
-        help="密度檢查的每擾動細胞數。密度是逐細胞的量, 不需要真的做到 400",
+        help="cells per perturbation for the density check. Density is a per-cell "
+        "quantity, so 400 is not needed",
     )
-    ap.add_argument("--drift-cells", type=int, default=200, help="library 漂移的每擾動細胞數")
+    ap.add_argument(
+        "--drift-cells",
+        type=int,
+        default=200,
+        help="cells per perturbation for the library drift check",
+    )
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
 

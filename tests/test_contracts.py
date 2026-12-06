@@ -1,4 +1,6 @@
-"""契約測試。不需要下載 631 MB 的 h5ad —— 只讀 data/reference/ 的小檔。"""
+"""Contract tests. No 631 MB h5ad download needed -- these only read the small files in
+data/reference/.
+"""
 
 from __future__ import annotations
 
@@ -38,7 +40,7 @@ def targets() -> list[str]:
     return load_target_genes()
 
 
-# ── 官方常數 ────────────────────────────────────────────────
+# -- Official constants ---------------------------------------
 
 
 def test_gene_space_shape(gene_space: GeneSpace) -> None:
@@ -47,7 +49,7 @@ def test_gene_space_shape(gene_space: GeneSpace) -> None:
 
 
 def test_gene_space_is_not_sorted(gene_space: GeneSpace) -> None:
-    """官方順序不是字母序。排序過就全錯位。"""
+    """The official order is not alphabetical. Sorting it misaligns everything."""
     assert list(gene_space.genes) != sorted(gene_space.genes)
 
 
@@ -57,7 +59,7 @@ def test_targets(targets: list[str], gene_space: GeneSpace) -> None:
 
 
 def test_submission_arithmetic() -> None:
-    """提交檔不含對照細胞: 300 × 400 × 3 contexts。"""
+    """Submissions exclude control cells: 300 x 400 x 3 contexts."""
     assert CELLS_PER_CONTEXT == N_PERTS * CELLS_PER_PERT == 120_000
     assert TOTAL_SUBMISSION_CELLS == 360_000
     assert MAX_STORED_ENTRIES // TOTAL_SUBMISSION_CELLS == 13_194
@@ -67,11 +69,11 @@ def test_six_metrics() -> None:
     assert METRICS == ("pds", "mse", "nmae", "fid", "reach", "jac")
 
 
-# ── 造假資料 ────────────────────────────────────────────────
+# -- Fabricated data ------------------------------------------
 
 
 def _counts(rows: int, density: float = 0.30, seed: int = 0) -> sparse.csr_matrix:
-    """直接建 CSR。scipy 的 sparse.random 在 360,000 x 18,533 上會吃光記憶體。"""
+    """Build the CSR directly. scipy's sparse.random exhausts memory at 360,000 x 18,533."""
     rng = np.random.default_rng(seed)
     per_row = max(1, int(density * N_GENES))
     indices = rng.integers(0, N_GENES, size=rows * per_row, dtype=np.int32)
@@ -115,17 +117,17 @@ def test_valid_prediction_passes(gene_space: GeneSpace, targets: list[str]) -> N
 
 
 def test_rejects_control_rows(gene_space: GeneSpace, targets: list[str]) -> None:
-    """對照細胞只是輸入。混進提交檔會被整份退回。"""
+    """Control cells are input only. Mixing them into a submission gets it rejected outright."""
     req = _request(gene_space, targets)
     pred = _prediction(req)
     pred.obs[PERT_COL] = [CONTROL_LABEL] + list(pred.obs[PERT_COL][1:])
-    with pytest.raises(AssertionError, match="不可含"):
+    with pytest.raises(AssertionError, match="must not contain"):
         validate_prediction(pred, req)
 
 
 def test_rejects_wrong_cell_count(gene_space: GeneSpace, targets: list[str]) -> None:
     req = _request(gene_space, targets)
-    with pytest.raises(AssertionError, match="細胞數不符"):
+    with pytest.raises(AssertionError, match="cell count mismatch"):
         validate_prediction(_prediction(req)[:-1].copy(), req)
 
 
@@ -133,7 +135,7 @@ def test_rejects_sorted_genes(gene_space: GeneSpace, targets: list[str]) -> None
     req = _request(gene_space, targets)
     pred = _prediction(req)
     pred.var_names = sorted(pred.var_names)
-    with pytest.raises(AssertionError, match="基因順序不符"):
+    with pytest.raises(AssertionError, match="gene order mismatch"):
         validate_prediction(pred, req)
 
 
@@ -141,23 +143,23 @@ def test_rejects_negative_values(gene_space: GeneSpace, targets: list[str]) -> N
     req = _request(gene_space, targets)
     pred = _prediction(req)
     pred.X.data[0] = -1.0
-    with pytest.raises(AssertionError, match="含負值"):
+    with pytest.raises(AssertionError, match="contains negative values"):
         validate_prediction(pred, req)
 
 
 def test_rejects_lognormalized(gene_space: GeneSpace, targets: list[str]) -> None:
-    """scoring 在 counts space 進行, log1p 過的矩陣無法計分。"""
+    """Scoring happens in counts space; a log1p'd matrix cannot be scored."""
     req = _request(gene_space, targets)
     pred = _prediction(req)
     pred.X.data = np.log1p(pred.X.data).astype(np.float32)
-    with pytest.raises(AssertionError, match="整數 raw counts"):
+    with pytest.raises(AssertionError, match="integer raw counts"):
         validate_prediction(pred, req)
 
 
 def test_rejects_huge_library_size(gene_space: GeneSpace, targets: list[str]) -> None:
     req = _request(gene_space, targets)
     pred = _prediction(req)
-    pred.X.data[:] = 1000.0  # 每顆細胞約 5,500 基因 × 1000 > 1e6
+    pred.X.data[:] = 1000.0  # about 5,500 genes x 1000 per cell > 1e6
     with pytest.raises(AssertionError, match="library size"):
         validate_prediction(pred, req)
 
@@ -171,7 +173,7 @@ def _submission(
     per_pert: int = CELLS_PER_PERT,
     density: float = 0.002,
 ) -> ad.AnnData:
-    """完整尺寸 360,000 × 18,533, 但密度壓很低讓測試跑得快。"""
+    """Full size, 360,000 x 18,533, but very low density so the test runs fast."""
     rows = N_PERTS * per_pert * len(VAL_CONTEXTS)
     obs = pd.DataFrame(
         {
@@ -196,41 +198,41 @@ def test_valid_submission_passes(submission: ad.AnnData) -> None:
 
 
 def test_submission_rejects_wrong_total(gene_space: GeneSpace, targets: list[str]) -> None:
-    with pytest.raises(AssertionError, match="總細胞數不符"):
+    with pytest.raises(AssertionError, match="total cell count mismatch"):
         validate_submission(_submission(gene_space, targets, per_pert=2))
 
 
 def test_submission_rejects_missing_context_col(submission: ad.AnnData) -> None:
     sub = submission.copy()
     del sub.obs[CONTEXT_COL]
-    with pytest.raises(AssertionError, match="缺少 obs"):
+    with pytest.raises(AssertionError, match="missing obs"):
         validate_submission(sub)
 
 
 def test_submission_rejects_control_rows(submission: ad.AnnData) -> None:
     sub = submission.copy()
     sub.obs[PERT_COL] = [CONTROL_LABEL] + list(sub.obs[PERT_COL][1:])
-    with pytest.raises(AssertionError, match="不可含"):
+    with pytest.raises(AssertionError, match="must not contain"):
         validate_submission(sub)
 
 
 def test_submission_rejects_too_dense(gene_space: GeneSpace, targets: list[str]) -> None:
-    """密度上限 = 4.75e9 stored entries; 稠密陣列本身就超標 1.40 倍。"""
+    """Density cap = 4.75e9 stored entries; a dense array alone exceeds it by 1.40x."""
     sub = _submission(gene_space, targets, per_pert=2, density=0.90)
     object.__setattr__(sub, "_n_obs", sub.n_obs)  # noqa: B010
     stored = sub.X.nnz
-    assert stored < MAX_STORED_ENTRIES  # 縮小版本身沒超標
-    # 直接驗算官方數字: 稠密提交檔的 stored entries
+    assert stored < MAX_STORED_ENTRIES  # the shrunken version itself is under the cap
+    # Check the official number directly: stored entries of a dense submission
     dense = TOTAL_SUBMISSION_CELLS * N_GENES
     assert dense == 6_671_880_000
     assert dense / MAX_STORED_ENTRIES == pytest.approx(1.40, abs=0.01)
 
 
-# ── 繪圖設定 ────────────────────────────────────────────────
+# -- Plotting setup -------------------------------------------
 
 
 def test_setup_matplotlib_never_raises() -> None:
-    """CI 的 Linux runner 沒有 CJK 字型 —— 要優雅退回, 不能炸掉。"""
+    """CI's Linux runner has no CJK fonts -- degrade gracefully, never blow up."""
     from vcc.plotting import available_cjk_fonts, setup_matplotlib
 
     chosen = setup_matplotlib()

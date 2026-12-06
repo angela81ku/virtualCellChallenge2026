@@ -1,120 +1,121 @@
-# 決策紀錄
+# Decision log
 
-每個重大決定一行，附日期與理由。改變主意時**不要刪舊的**，加一行新的並註明取代哪一條。
+One line per major decision, with the date and the reasoning. When we change our minds,
+**do not delete the old entry** -- add a new line and say which one it supersedes.
 
-| 日期 | 決定 | 理由 |
+| Date | Decision | Reasoning |
 |---|---|---|
-| 2026-09-13 | 基因空間直接沿用官方 `gene_names.csv`，不自己造 | 官方已給定 18,533 個且順序凍結；三個 h5ad 的 `var_names` 逐字逐序相同。自己造只會製造對不齊的風險。省下計畫書 Day 4–5 的一半工作 |
-| 2026-09-13 | 小的官方參考檔複製到 `data/reference/` 並進版控 | 121 KB。隊友 clone 完不用下載 631 MB 就能跑 `pytest`，CI 也才跑得動 |
-| 2026-09-13 | 第一階段走 B 路線（古典統計）而非 A（DL fine-tune） | 兩人都無 DL 經驗、僅七週。scRNA-seq 專業能直接發揮。A 路線並行試探但不當主力 |
-| 2026-09-14 | 算力：Week 1–3 用本機 M1，之後 Kaggle，最後租 RunPod | 官方**不提供參賽者 compute credits**（Brev credits 只給前三名，且一年到期）。實測 M1 跑古典 baseline 綽綽有餘（峰值 1.94 GB / 8 GB） |
-| 2026-09-14 | 修正提交格式認知：**不含對照細胞**，一個 h5ad 涵蓋三個 context | 先前根據 `manifest.json` 推算「138,400/context 含對照」是**錯的**。官網 /evaluation 明載含 `non-targeting` 列會被整份退回。正確形狀 360,000 × 18,533 |
-| 2026-09-14 | 工具鏈選型以「業界常用」為第二準則（求職導向） | 參賽主要目的是找工作。scanpy / pertpy / scvi-tools / decoupler 同時是比賽需要的與職缺會寫的，優先採用；不堆砌講不出所以然的 foundation model 關鍵字 |
+| 2026-09-13 | Use the official `gene_names.csv` as the gene space; do not build our own | The organisers already give 18,533 genes in a frozen order; all three h5ad files' `var_names` match word for word and order for order. Building our own only creates misalignment risk. Saves half of Day 4-5 of the plan |
+| 2026-09-13 | Copy the small official reference files into `data/reference/` and version control them | 121 KB. A teammate who just cloned can run `pytest` without downloading 631 MB, and CI can run at all |
+| 2026-09-13 | Take route B (classical statistics) for phase one rather than A (DL fine-tuning) | Neither of us has DL experience and we have seven weeks. Our scRNA-seq expertise applies directly. Route A gets explored in parallel but is not the main line |
+| 2026-09-14 | Compute: local M1 for weeks 1-3, then Kaggle, renting RunPod at the end | The organisers **do not give entrants compute credits** (Brev credits go to the top three only, and expire in a year). Measured: the M1 handles classical baselines with room to spare (peak 1.94 GB / 8 GB) |
+| 2026-09-14 | Correct our understanding of the submission format: **no control cells**, one h5ad covering three contexts | The earlier inference from `manifest.json` of "138,400/context including controls" was **wrong**. The official /evaluation page states plainly that a `non-targeting` row rejects the whole submission. The correct shape is 360,000 x 18,533 |
+| 2026-09-14 | Make "commonly used in industry" the second criterion for tooling (job-hunting oriented) | The main reason for entering is to find work. scanpy / pertpy / scvi-tools / decoupler are both what the challenge needs and what job ads list, so prefer them; do not pile up foundation-model buzzwords we cannot explain |
 
-| 2026-09-14 | 本機評估直接用官方 `cell-eval2`, 不自己實作六個指標 | 它在 PyPI 上 (0.16.0), 與 Arc 線上計分同一套程式碼。自作的近似版會在關鍵時刻誤導決策。代價是多一個相依套件, 值得 |
-| 2026-09-14 | 一併鎖定 `pdex` | 沒有它 cell-eval2 退回 scanpy 算 DE, 官方明說兩個引擎的 DE 數字不同 —— 本機分數會與線上對不上 |
-| 2026-09-14 | 做兩個 baseline 而非一個 | `MeanBaseline`(multinomial 重抽樣) 對應官方 0 分的定義; `ControlSampleModel`(直接抽真實對照細胞) 保留真實的細胞間異質性。哪個分數高是經驗問題, 用 harness 量 |
+| 2026-09-14 | Use the official `cell-eval2` for local evaluation rather than implementing the six metrics ourselves | It is on PyPI (0.16.0) and is the same code Arc scores with online. A homemade approximation would mislead us at the worst moment. The cost is one more dependency, and it is worth it |
+| 2026-09-14 | Pin `pdex` along with it | Without it cell-eval2 falls back to scanpy for DE, and the organisers state outright that the two engines give different DE numbers -- local scores would not match the leaderboard |
+| 2026-09-14 | Build two baselines rather than one | `MeanBaseline` (multinomial resampling) matches the official definition of 0; `ControlSampleModel` (sampling real control cells directly) preserves real cell-to-cell heterogeneity. Which scores higher is an empirical question -- measure it with the harness |
 
-| 2026-09-15 | 提交檔用串流寫 HDF5 + gzip-1，不用 `ad.concat` | 完整提交 360,000 × 18,533 未壓縮 17 GB，8 GB 機器連單一 context 都放不下。串流後峰值記憶體 0.63 GB。gzip-1 把檔案壓到 5 GB 只多花 2.7 分鐘 |
-| 2026-09-15 | **打包與上傳必須在大記憶體機器上做** | `vcc prep` 實測需要約 22 GiB RAM 且無串流模式。降低密度不是選項（要砍到 1,580 基因/cell，等於把預測弄殘）。本機負責產生 h5ad，prep/submit 上雲 |
+| 2026-09-15 | Write the submission by streaming into HDF5 + gzip-1 rather than using `ad.concat` | A full submission of 360,000 x 18,533 is 17 GB uncompressed, and an 8 GB machine cannot hold even a single context. Streamed, peak memory is 0.63 GB. gzip-1 brings the file down to 5 GB for only 2.7 minutes more |
+| 2026-09-15 | **Packaging and uploading must happen on a large-memory machine** | `vcc prep` measured at about 22 GiB of RAM with no streaming mode. Lowering density is not an option (it would mean cutting to 1,580 genes/cell, crippling the prediction). The local machine generates the h5ad; prep/submit go to the cloud |
 
-| 2026-09-15 | ~~雲端先用最簡單能動的方案，Terraform/AWS 之後再說~~ | **已由下一條取代**。原本的前提是「AWS 很難」 |
-| 2026-09-15 | **選 AWS，這週用 console 手動建**（`r6i.2xlarge` 64 GB + EBS 250 GB gp3） | 「AWS 很難」的前提是錯的 —— 難的是 IAM policy / VPC 設計 / ECS，那些一樣都不需要。要的只有 1 台 EC2 + 1 顆磁碟 + 1 條 SSH 規則，是一個下午的事。時間點才是關鍵：AWS 若是最終目的地，現在還有六週餘裕時搬，比十月搬好。步驟見 `aws_setup.md` |
-| 2026-09-15 | Terraform 在機器跑起來**之後**才寫，不是之前 | 對著一個已經理解的目標重寫，比對著文件猜快得多，而且過程中專案不會被擋住。`cloud_setup.sh` 與 `aws_setup.md` 就是規格書 |
-| 2026-09-15 | 提交相關的工作一律用 on-demand，不用 spot | spot 適合可重跑的資料處理。`vcc prep` 要跑十幾分鐘又吃 22 GiB，跑到一半被回收很痛 |
+| 2026-09-15 | ~~Use the simplest cloud thing that works; Terraform/AWS later~~ | **Superseded by the next entry.** Its premise was "AWS is hard" |
+| 2026-09-15 | **Choose AWS, built by hand in the console this week** (`r6i.2xlarge` 64 GB + EBS 250 GB gp3) | The premise "AWS is hard" was wrong -- what is hard is IAM policy / VPC design / ECS, and we need none of them. All we need is 1 EC2 instance + 1 disk + 1 SSH rule, which is an afternoon's work. The timing is what matters: if AWS is the final destination, moving now with six weeks of slack beats moving in October. Steps in `aws_setup.md` |
+| 2026-09-15 | Write Terraform **after** the machine is running, not before | Rewriting against a target you already understand is far faster than guessing against documentation, and the project is not blocked meanwhile. `cloud_setup.sh` and `aws_setup.md` *are* the specification |
+| 2026-09-15 | Always use on-demand for submission work, never spot | Spot suits re-runnable data processing. `vcc prep` runs for ten-odd minutes and eats 22 GiB; being reclaimed halfway hurts |
 
-| 2026-09-15 | AWS 帳號選 **Paid** 方案而非 Free | 兩邊都給 $200 credits。Free 沒有「access to all services」（`r6i` / `g5` 很可能不在其中，`t` 系列沒有 64 GB 選項），而且跨過 credit 門檻會停止服務甚至自動關帳號 —— 11/5 前被鎖是無法挽回的 |
-| 2026-09-15 | 帳單提醒用 **AWS Budgets** 而非 CloudWatch billing alarm | Budgets 不需要先開啟 billing preferences、不綁區域，而且能對**預測金額**示警（花掉之前就提醒） |
+| 2026-09-15 | Choose the **Paid** AWS account plan rather than Free | Both give $200 of credits. Free does not include "access to all services" (`r6i` / `g5` are quite likely excluded, and the `t` family has no 64 GB option), and crossing the credit threshold stops service or even auto-closes the account -- being locked out before 11/5 is unrecoverable |
+| 2026-09-15 | Use **AWS Budgets** for billing alerts rather than a CloudWatch billing alarm | Budgets does not require enabling billing preferences first, is not region-bound, and can alert on the **forecast** amount (warning you before the money is spent) |
 
-| 2026-09-16 | 整條管線改在 EC2 上跑，Mac 只當編輯器 | 實測 `vcc prep` 峰值 17.7 GiB，Mac 可用約 5 GiB。而且 EC2 上產生提交檔 4:24 vs Mac 15:53、下載 631 MB 只要 4 秒。5 GB 的 h5ad 不必在兩邊搬 |
-| 2026-09-16 | 機器用 deploy key（唯讀）拉 repo，不放可寫憑證 | 機器只需要拉程式碼下來跑。萬一被入侵，攻擊者改不了 repo。人要推就從自己筆電推 |
+| 2026-09-16 | Run the whole pipeline on EC2, with the Mac as editor only | `vcc prep` measured at a 17.7 GiB peak against about 5 GiB available on the Mac. And generating a submission on EC2 takes 4:24 vs the Mac's 15:53, with the 631 MB download taking 4 seconds. The 5 GB h5ad does not have to be shuttled between machines |
+| 2026-09-16 | The machine pulls the repo with a (read-only) deploy key; no writable credentials on it | The machine only needs to pull code and run it. If it is ever compromised, the attacker cannot modify the repo. People push from their own laptops |
 
-| 2026-09-16 | 第二週主攻 **`pds`** 而非 `fid` | 排行榜前 10 名：`pds` 佔第 1 名總分的 49%，而 `fid`/`jac` 連他們也拿不到分（第 2 名 `fid` 是 -0.022）。修好 `fid` 只把 Overall 從 -0.314 拉到 -0.028，仍低於 baseline；`pds` 才是得分來源。推導見 `results.md` |
-| 2026-09-16 | **不提交 `MeanBaseline`** | 外部公開分析顯示「對所有擾動預測同一平均反應」得 **-0.81**，比我們現在的 -0.31 更差。原因：DE 統計檢定需要細胞間變異，細胞太像會讓三個 DE 指標一起垮。省下一次額度 |
-| 2026-09-16 | 公開資料集規劃**多個來源**，不只 Replogle | 同一份分析：單一 cell line 查表 → rank 167；六個螢幕加權平均 → rank 45。資料集數量是主要槓桿 |
+| 2026-09-16 | Week two targets **`pds`** rather than `fid` | Top 10 on the leaderboard: `pds` is 49% of first place's total, while `fid`/`jac` score nothing even for them (second place's `fid` is -0.022). Fixing `fid` only moves Overall from -0.314 to -0.028, still below baseline; `pds` is where the points are. Derivation in `results.md` |
+| 2026-09-16 | **Do not submit `MeanBaseline`** | Public outside analysis shows "predict one mean response for every perturbation" scores **-0.81**, worse than our current -0.31. The reason: DE statistical tests need cell-to-cell variation, and cells that are too alike collapse all three DE metrics together. Saves one quota slot |
+| 2026-09-16 | Plan for **several public dataset sources**, not just Replogle | From the same analysis: a single-cell-line lookup table -> rank 167; a weighted average of six screens -> rank 45. The number of datasets is the main lever |
 
-| 2026-09-16 | **下載 Replogle K562 genome-wide，不要下載 essential 子集** | 實測重疊率：genome-wide **214/300（71%）**，essential 面板 **0/300**。Arc 顯然刻意避開了 essential 基因。這推翻了先前「essential 小 6 倍又效應強、不需要 genome-wide」的判斷 —— 那會浪費 11 GB 下載而且完全無用。詳見 `datasets.md` |
-| 2026-09-16 | 重疊率用 Harmonizome API 查，不下載原始資料 | 只需要基因清單就能回答「值不值得下載」。幾十 KB 的 JSON 取代 30–50 GB 的下載決策風險 |
+| 2026-09-16 | **Download Replogle K562 genome-wide, not the essential subset** | Measured overlap: genome-wide **214/300 (71%)**, essential panel **0/300**. Arc evidently avoided essential genes deliberately. This refutes the earlier judgement that "essential is 6x smaller with stronger effects, so genome-wide is unnecessary" -- that would have wasted an 11 GB download for nothing. See `datasets.md` |
+| 2026-09-16 | Check overlap with the Harmonizome API rather than downloading raw data | A gene list is all you need to answer "is this worth downloading". Tens of KB of JSON replaces the risk of a 30-50 GB download decision |
 
-| 2026-09-16 | 用 HPA 全轉錄體比對指認 A/B/C，不靠 marker 基因 | marker 只看幾十個基因，全轉錄體看 3,000 個高變異基因。結果：A=Jurkat(0.888)、B=HeLa(0.860)、C=頭頸鱗癌(0.853)，且 HPA 的兩筆 Jurkat 紀錄包辦 A 的前兩名，方法本身有內部驗證。**D/E/F 釋出時立刻重跑** |
-| 2026-09-16 | 預期 context C 最難 | C 是頭頸鱗癌，這個組織幾乎沒有大規模 Perturb-seq。A 是 Jurkat，有 `datlinger_2017` 可配對。合併多個螢幕時權重應按組織相似度調整 |
+| 2026-09-16 | Identify A/B/C with a whole-transcriptome HPA comparison, not marker genes | Markers look at a few dozen genes; the whole transcriptome looks at 3,000 highly variable ones. Result: A=Jurkat (0.888), B=HeLa (0.860), C=head and neck SCC (0.853) -- and HPA's two Jurkat records take A's first two places, giving the method internal validation. **Re-run the moment D/E/F are released** |
+| 2026-09-16 | Expect context C to be the hardest | C is head and neck SCC, a tissue with almost no large-scale Perturb-seq. A is Jurkat, with `datlinger_2017` to match. When merging screens, weights should be adjusted by tissue similarity |
 
-| 2026-09-16 | 下載 Replogle 的 **pseudo-bulk（357 MB）**，不是單細胞（65.8 GB） | delta 查表只需要每個擾動的平均表現譜。細胞間異質性從目標 context 自己的對照細胞來。178 倍的差距，而且這一步不用開 EC2 |
-| 2026-09-16 | 不用 Harmonizome 的 signature 當 delta 表 | 只有閾值化的 ±1 不是連續 logFC，中位僅 210 個基因且變異極大（MTM1 只有 1 個）。但先試它是對的 —— 20 分鐘排除了一個 30–50 GB 的下載決策 |
+| 2026-09-16 | Download Replogle's **pseudo-bulk (357 MB)**, not the single-cell version (65.8 GB) | A delta lookup table only needs each perturbation's mean expression profile. Cell-to-cell heterogeneity comes from the target context's own control cells. A 178x difference, and this step does not need EC2 |
+| 2026-09-16 | Do not use Harmonizome signatures as the delta table | They are thresholded +/-1 rather than continuous logFC, with a median of only 210 genes and enormous variance (MTM1 has just 1). But trying it first was right -- 20 minutes ruled out a 30-50 GB download decision |
 
-| 2026-09-16 | 自己量跨細胞株的轉移衰減，不採信外部數字 | K562 vs RPE1，1,714 個共同擾動：配對中位 +0.103、**錯配對照** +0.020，差距 +0.083，35.5% 的擾動有意義。外部說的 0.016–0.037 幾乎等於我們的錯配對照 —— 差異原因不明，但我們的量測有對照組 |
-| 2026-09-16 | **不要為 knockdown 效率做嚴格過濾** | 從不過濾到只留打掉 85% 的，訊號差距穩定在 0.08，但擾動數從 2,003 掉到 666。覆蓋率比純度重要 |
-| 2026-09-16 | 轉移品質可能可由基因功能預測 | 轉移最好的前 10 名全是核心 RNA 處理/剪接/轉錄機器（SMG5、UPF2、INTS3/8、DHX15、MED19…）。核心機器的反應在細胞類型間守恆，細胞類型專一的調控因子則否 |
+| 2026-09-16 | Measure cross-cell-line transfer decay ourselves rather than trusting outside numbers | K562 vs RPE1, 1,714 shared perturbations: matched median +0.103, **mismatched control** +0.020, gap +0.083, 35.5% of perturbations meaningful. The 0.016-0.037 quoted outside is almost exactly our mismatched control -- the reason for the discrepancy is unknown, but our measurement has a control group |
+| 2026-09-16 | **Do not filter hard on knockdown efficiency** | From no filter down to keeping only 85%-knockdowns, the signal gap holds steady at 0.08 while perturbation count drops from 2,003 to 666. Coverage matters more than purity |
+| 2026-09-16 | Transfer quality may be predictable from gene function | The top 10 transferring genes are all core RNA processing / splicing / transcription machinery (SMG5, UPF2, INTS3/8, DHX15, MED19, ...). Core machinery responses are conserved across cell types; cell-type-specific regulators are not |
 
-| 2026-09-16 | delta 查表**不做 shrinkage**（保持 1.0） | 直覺是「轉移訊號弱所以保守一點」，實測相反：counts 是整數，係數越接近 1，`round(count × factor)` 越常等於原值 —— 小幅度變化被取整數吃掉。shrinkage 1.0 時意圖 vs 實際的 log2FC 相關性 0.776，降到 0.5 只剩 0.431 |
-| 2026-09-16 | 基因符號比對**兩邊都轉大寫** | 官方基因空間有 301 個像 `C1orf112` 的混合大小寫名稱。只把來源轉大寫會全部弄丟 —— 這個 bug 是單元測試抓到的（498 != 500），修正後救回 91 個基因 |
+| 2026-09-16 | The delta lookup table does **no shrinkage** (keep it at 1.0) | Intuition says "the transfer signal is weak so be conservative"; measurement says the opposite: counts are integers, and the closer the coefficient is to 1 the more often `round(count x factor)` equals the original value -- small changes get eaten by rounding. At shrinkage 1.0 the intended vs actual log2FC correlation is 0.776; at 0.5 it is only 0.431 |
+| 2026-09-16 | **Upper-case both sides** when matching gene symbols | The official gene space has 301 mixed-case names like `C1orf112`. Upper-casing only the source side loses all of them -- a unit test caught this bug (498 != 500), and the fix recovered 91 genes |
 
-| 2026-09-16 | **不做均勻 shrinkage（λ=1.0）** | mock challenge 掃描：λ 越小，pds/nmae/fid/reach 單調變差，只有 mse/jac 變好。pds 佔前段班總分 49%、jac 只佔 1.1%，取捨沒得選。詳見 `results.md` |
-| 2026-09-16 | 下一步是**按信心縮放**而非均勻縮放 | 轉移品質因基因而異（SMG5 r=0.665 vs 中位 0.103）。轉移好的基因用完整幅度保 pds/fid，差的縮小救 mse。信心分數 `03_measure_transfer.py` 已經算得出來 |
+| 2026-09-16 | **No uniform shrinkage (lambda=1.0)** | Mock challenge sweep: the smaller lambda, the monotonically worse pds/nmae/fid/reach, with only mse/jac improving. pds is 49% of the leading teams' total and jac only 1.1% -- there is no trade to make. Details in `results.md` |
+| 2026-09-16 | The next step is **scaling by confidence** rather than uniformly | Transfer quality varies by gene (SMG5 r=0.665 vs a median of 0.103). Genes that transfer well keep full magnitude to protect pds/fid; poor ones get shrunk to rescue mse. `03_measure_transfer.py` can already compute the confidence score |
 
-| 2026-09-16 | **mock challenge 已驗證，之後迭代不再花排行榜額度** | delta_lookup 上榜結果與 mock 預測方向一致（pds/fid/reach 三個主要指標全中，jac 猜反但只佔 1.1%）。本機 40 秒一次，額度只留給驗證過的版本 |
+| 2026-09-16 | **The mock challenge is validated; further iteration spends no leaderboard quota** | delta_lookup's leaderboard result agreed in direction with the mock's prediction (all three main metrics pds/fid/reach correct; jac was predicted backwards but is only 1.1%). 40 seconds per run locally; quota is reserved for versions that have been validated |
 
-| 2026-09-16 | 信心權重**正規化成平均 1**，不直接用相關係數 | r 中位只有 0.106，直接當係數等於把大部分 log2FC 縮到十分之一，而 counts 是整數 —— 會被 `round()` 吃光（λ=0.3 時 pds 掉回隨機）。要的是重分配強度不是整體縮小 |
-| 2026-09-16 | ~~按信心縮放採 power=0.5~~ | **已由 H1 乾淨驗證推翻**，原因見下一條 |
-| 2026-09-16 | ~~原理由~~ | mock：相對 λ=1，pds 0.601→0.638、reach 0.205→0.225、nmae 0.986→0.962（全場最佳）、fid 0.256→0.350；只有 mse 與 jac 小幅變差。p=1 的 pds 更高但 nmae/mse 掉太多（那兩個佔 28%） |
-| 2026-09-16 | **2025 VCC H1 hESC 值得下載** —— 但用途是驗證不是查表 | 與 300 個 target 只有 8% 重疊（查表無價值），但它是獨立的第三條細胞株，是唯一能在**沒有洩漏**的情況下驗證信心權重會不會泛化的方法。這推翻先前「CP 值差」的判斷 |
+| 2026-09-16 | **Normalise the confidence weights to mean 1** rather than using the correlations directly | The median r is only 0.106, so using it directly as a coefficient shrinks most log2FCs to a tenth, and counts are integers -- `round()` eats it (at lambda=0.3, pds falls back to random). What we want is to redistribute magnitude, not to shrink overall |
+| 2026-09-16 | ~~Scale by confidence with power=0.5~~ | **Refuted by the clean H1 validation**; see the entry below for why |
+| 2026-09-16 | ~~The original reasoning~~ | Mock: against lambda=1, pds 0.601→0.638, reach 0.205→0.225, nmae 0.986→0.962 (the best in the field), fid 0.256→0.350; only mse and jac got slightly worse. p=1 has a higher pds but loses too much nmae/mse (those two are 28%) |
+| 2026-09-16 | **2025 VCC H1 hESC is worth downloading** -- but for validation, not as a lookup table | Only 8% overlap with the 300 targets (worthless as a lookup table), but it is an independent third cell line, and the only way to validate **without leakage** whether confidence weights generalise. This refutes the earlier judgement that it was poor value |
 
-| 2026-09-16 | **不採用按信心縮放** | H1 hESC 的乾淨驗證（信心從 K562×RPE1 學、測 H1）顯示 `pds` 單調變差 0.776 → 0.742 → 0.733。RPE1 mock 上的改善**完全是洩漏** —— 從 RPE1 學的權重是 RPE1 專屬的。用兩條細胞株學不出「跨細胞類型守恆」，需要三條以上求交集 |
-| 2026-09-16 | **任何從資料學來的權重，都必須在完全獨立的 holdout 上驗證** | 若照原建議「直接送出用排行榜當裁判」，會浪費一次額度送出更差的模型，而且分數小幅下降很可能被歸因於雜訊、繼續往錯方向投資好幾天。mock 的設計會決定結論，設計錯了比沒有還危險 |
+| 2026-09-16 | **Do not adopt scaling by confidence** | The clean H1 hESC validation (confidence learned from K562 x RPE1, tested on H1) shows `pds` getting monotonically worse: 0.776 → 0.742 → 0.733. The improvement on the RPE1 mock was **entirely leakage** -- weights learned from RPE1 are RPE1-specific. Two cell lines cannot teach "conservation across cell types"; three or more are needed to intersect |
+| 2026-09-16 | **Any weight learned from data must be validated on a completely independent holdout** | Had we followed the original suggestion to "just submit and let the leaderboard judge", we would have spent a quota slot on a worse model, and a small score drop would most likely have been attributed to noise, sending us days further in the wrong direction. The mock's design determines the conclusion; a badly designed one is more dangerous than none |
 
-| 2026-09-16 | **模型比較一律看 `overall` 單一數字，不看六個原始值** | 原始值方向不同、尺度不同，肉眼比較會得出錯誤結論。harness 現在用 `build_generic_baseline` + `score_metrics` 算出與排行榜同定義的 `overall` |
-| 2026-09-16 | **每個想法都在兩個獨立 holdout（H1 + RPE1）上驗證** | 兩邊排名相反就是洩漏的指紋 —— 信心權重正是這樣被抓出來的 |
-| 2026-09-16 | **不採用零值上調**（保持預設關閉） | H1 −0.0009、RPE1 +0.0064，一正一負且都在雜訊等級。增加複雜度換不到東西 |
-| 2026-09-16 | **λ=1.0 定案** | 兩個 holdout 都贏過 λ=0.7（H1 0.142 vs 0.116、RPE1 0.062 vs 0.021） |
+| 2026-09-16 | **Compare models on the single `overall` number only, never the six raw values** | The raw values point in different directions on different scales, and eyeballing them leads to wrong conclusions. The harness now computes an `overall` with the leaderboard's definition via `build_generic_baseline` + `score_metrics` |
+| 2026-09-16 | **Validate every idea on two independent holdouts (H1 + RPE1)** | Opposite rankings on the two sides are the fingerprint of leakage -- which is exactly how the confidence weights were caught |
+| 2026-09-16 | **Do not adopt zero upregulation** (leave it off by default) | H1 -0.0009, RPE1 +0.0064: one positive, one negative, both at noise level. Added complexity for nothing |
+| 2026-09-16 | **lambda=1.0 settled** | Both holdouts beat lambda=0.7 (H1 0.142 vs 0.116, RPE1 0.062 vs 0.021) |
 
-| 2026-09-16 | **不採用反應異質性**（`responder_fraction` 保持 1.0） | 兩個 holdout 都單調變差（H1 0.142→0.012、RPE1 0.062→−0.039）。而且機制假設被推翻：`mse` 在每個設定下都是 0.0，一格沒動 |
-| 2026-09-16 | **停止在既有查表上做事後調整** | 三個想法（信心縮放、零值上調、反應異質性）全部失敗。共同點是都沒有改變查表本身。`mse` 是結構性地贏不了 —— 轉移 r≈0.10 時，套用大部分錯的效應是把預測推離真實。下一步必須改變**查表的品質**：基因覆蓋率 41%、來源只有 K562 一條 |
+| 2026-09-16 | **Do not adopt response heterogeneity** (`responder_fraction` stays 1.0) | Both holdouts got monotonically worse (H1 0.142→0.012, RPE1 0.062→-0.039). And the mechanistic assumption was refuted: `mse` was 0.0 at every setting, not budging once |
+| 2026-09-16 | **Stop post-hoc adjustments to the existing lookup table** | Three ideas (confidence scaling, zero upregulation, response heterogeneity) all failed. What they share is that none changed the lookup table itself. `mse` is structurally unwinnable -- at transfer r~0.10, applying mostly-wrong effects pushes the prediction away from the truth. The next step has to change **the table's quality**: gene coverage is 41%, and K562 is the only source |
 
-| 2026-09-17 | **不採用四條線共識的信心權重** | H1（乾淨第五條）上 p=0.5 只 +0.0015、p=1 −0.0032，雜訊等級。守恆訊號本身只有 r≈0.12，沒多少東西可重新加權。這是信心縮放的最後一次嘗試 |
-| 2026-09-20 | **不採用 CD4 資料（兩個變體都否決，這條路關閉）** | 鎖住覆蓋的變體**兩個 holdout 都更差**（H1 +0.1707→**+0.1411**、RPE1 +0.0974→**+0.0898**），比全量合併還糟。**我的機制假設是錯的**: 我以為 CD4 獨有的一萬個基因是害處(幅度不準)、共同基因的平均是好處。拿掉前者之後更差 → **新增覆蓋其實在幫忙**。`pds` 最清楚: H1 +0.616→+0.592→**+0.474**。解釋: 那些基因幅度雖不準, 但提供了**擾動之間的區別**, 而 `pds` 是 panel 內排名 —— 砍掉它們讓 300 個預測彼此更像, 跟 context 適應實驗的失敗模式相同。事前說好最多試兩個變體, 再試就是對 holdout 調參 |
-| 2026-09-20 | **不採用 K562+CD4 的全量合併** | 判準是「兩個 holdout 都要改善」。實際一升一降: H1 +0.1707→**+0.1626**(-0.0081)、RPE1 +0.0974→**+0.1021**(+0.0047)。但拆開看不是雜訊: **`fid` 兩邊都明顯改善**(H1 +0.443→+0.479、RPE1 +0.166→+0.280) —— 那正是平均兩個獨立來源該有的效果。`nmae` 與 `reach` 兩邊都變差, 機制清楚: 合併把基因覆蓋從 7,681 拉到 17,964, 多出的一萬個基因**只有 CD4 一個來源**, 而 CD4 是原代 T 細胞 + 探針式定序, 幅度估計對癌細胞株不準。方向的收益被新增覆蓋的幅度損失抵銷。資料來源 GSE314342, 見 `scripts/11_build_cd4_table.py` |
-| 2026-09-19 | **不投入 STATE 微調** | 事前登記判準:「明顯低於 delta_lookup → 不投入」。Arc 的 `ST-HVG-Replogle` `zeroshot/rpe1` checkpoint 在我們的 RPE1 mock 上 **overall -0.0135**, `delta_lookup` 同一個 panel 是 **+0.1310** —— 差 0.145, 判準觸發。拆開看不是單向的: STATE 在 `fid`(+0.297 vs +0.177) 與 `jac`(+0.031 vs +0.008) **贏**, 輸在 `pds`(+0.077 vs +0.492) 與 `nmae`(-0.371)。讀法: 它抓到「哪些基因會動、往哪動」, 抓不到「哪個擾動是哪個」—— 與 `pert_rep: onehot` 一致。另一個獨立的阻礙: onehot 詞彙表與官方 300 個標的**零重疊**, 預訓練 checkpoint 根本不能提交。見 `scripts/10_state_benchmark.py` |
-| 2026-09-19 | **DE 引擎鎖 `pdex`, 不用 `auto`** | `auto` 有 CUDA 就換 gpudge, 而官方明說 DE numbers differ between engines —— 同一個模型在 CPU/GPU 機器上分數不同, 既有基線全部不可比。在 GPU 機器上被 cell-eval2 擋下來才發現(它拒絕靜默 fallback)。已加測試守著 |
-| 2026-09-19 | **不設弱效應下限（`min_abs_log2fc` 保持 0.0）** | 診斷顯示我們叫出的顯著基因是真實的 10 倍(H1 中位 2,078 vs 152), 看起來綁住了 `jac` 的上限。但掃 0/0.15/0.25/0.4/0.6 後**兩個 holdout 都單調變差** (H1 +0.1707→+0.1103、RPE1 +0.0974→-0.0086), 而且**`jac` 自己也往下掉**(H1 0.053→0.010)。**我的機制推論是錯的**: 我假設真實那 152 個全在我們叫出的 2078 個裡, 所以砍分母會抬高 Jaccard。實際上真實的 DE 集合本身就含大量弱效應基因 —— 砍寬度同時砍掉交集, 交集掉得比聯集快。過度呼叫不是「叫了一堆假的」, 是「範圍較廣但方向大致對」。附帶發現: 最佳門檻兩個 holdout 差近三倍(H1≈0.45 vs RPE1≈0.17), 就算有效也不能用固定常數 |
-| 2026-09-18 | **不按細胞數做精度加權** | 前提是反的。細胞數多的擾動轉移**更差**(Spearman rho = -0.142, p=1.5e-10; Q1 10-108 cells 轉移 r=0.115 vs Q4 266+ cells r=0.078)。機制: **細胞數是必需性的讀數, 不是精度的讀數** —— pooled CRISPRi 打下必需基因會耗盡, 細胞數 vs 效應強度 rho = **-0.859**, 而 vs knockdown 效率 (`fold_expr`) 只有 -0.052。低細胞數 = 強效應 = 刻板的壓力反應 = 守恆; 高細胞數 = 弱而特異 = 轉移差。按精度加權會把轉移最差的那批往上調。**十分鐘、沒寫功能程式碼就否決。** |
-| 2026-09-18 | **不做 library size 守恆** | 疑慮是真的 —— log2FC 從 CPM 算(比例), 卻當絕對 count 乘數套用, 沒再正規化。但實測漂移中位 0.9993、p5–p95 是 0.984–1.021、偏離 >10% 的擾動掛零(266 個有查表的擾動)。CPM 導出的 log2FC 本身就大致組成平衡。而對照細胞自己的 library 跨度是 5.7 倍 —— 0.07% 的系統性偏移對 count≈3 的基因是 0.002 個 count, 整數取整前就沒了。**十分鐘、沒寫功能程式碼就否決。** 見 `scripts/08_rounding_check.py` |
-| 2026-09-17 | **隨機取整改為預設開啟** | `np.rint` 有偏 —— count=3 乘 1.15 得 3.45 取整回 3, 效應消失; scRNA-seq 低 count 基因最多, 被抹掉的正好是最常見的。隨機取整保期望值。意圖 vs 實際的 log2FC 相關 0.854 → 0.980; **兩個 holdout 同向**: H1 +0.1812→+0.1857、RPE1 +0.0844→+0.1148。改善集中在 `pds`/`fid`(看方向的兩個), `mse` 紋風不動 —— 機制與結果對得上。密度沒變差(5,876 vs 5,952 stored/cell)。**這是七個否定結果之後第一個正向改動**, 而且它不從 r≈0.10 的資料裡估任何東西, 是修數值假象。見 `scripts/08_rounding_check.py` |
-| 2026-09-17 | **不對 TF 標的用不同參數** | 三條 holdout 一致：TF 的 `overall` 低於非 TF（RPE1 0.065 vs 0.072、Jurkat 0.162 vs 0.236、HepG2 0.086 vs 0.131），與轉移量測（TF r=0.041 vs 0.099）同向。**但事前登記的判準沒有成立** —— TF 不是 ≈0 而是三條線都明顯為正（`pds` 0.23–0.49）。所以不縮放的理由變成更強的一個：縮放會丟掉確實存在的正訊號，而且 `pds` 對幅度不敏感，縮放本來就救不了它。見 `scripts/06_tf_subset_scores.py` |
-| 2026-09-17 | **不採用 guide 平均** | 只有 8% 基因有多把 guide；平均後 H1 −0.0012、RPE1 −0.012，反而稀釋訊號 |
-| 2026-09-17 | **停止所有「事後調整同一張查表」的嘗試** | 五個想法全部在乾淨 holdout 上否決。四條線轉移矩陣顯示跨細胞株訊號均勻地弱（0.06–0.09），沒有隱藏結構可挖。剩下唯一未測的機制假設是基因覆蓋率（消融進行中） |
+| 2026-09-17 | **Do not adopt four-line consensus confidence weights** | On H1 (a clean fifth line) p=0.5 gives only +0.0015 and p=1 gives -0.0032: noise level. The conserved signal itself is only r~0.12, so there is not much to reweight. This is the last attempt at confidence scaling |
+| 2026-09-20 | **Do not adopt the CD4 data (both variants rejected; this route is closed)** | The pinned-coverage variant is **worse on both holdouts** (H1 +0.1707→**+0.1411**, RPE1 +0.0974→**+0.0898**), worse even than the full merge. **My mechanistic assumption was wrong**: I thought CD4's ten thousand unique genes were the harm (inaccurate magnitudes) and averaging the shared genes the benefit. Removing the former made it worse → **the added coverage was actually helping**. `pds` shows it most clearly: H1 +0.616→+0.592→**+0.474**. The explanation: those genes have inaccurate magnitudes but provide **discrimination between perturbations**, and `pds` is a within-panel ranking -- removing them makes the 300 predictions more alike, the same failure mode as the context adaptation experiment. We agreed beforehand to try at most two variants; trying more would be tuning on the holdout |
+| 2026-09-20 | **Do not adopt the full K562+CD4 merge** | The criterion is "both holdouts must improve". In fact one rose and one fell: H1 +0.1707→**+0.1626** (-0.0081), RPE1 +0.0974→**+0.1021** (+0.0047). But broken down it is not noise: **`fid` clearly improved on both sides** (H1 +0.443→+0.479, RPE1 +0.166→+0.280) -- exactly the effect averaging two independent sources should have. `nmae` and `reach` got worse on both, with a clear mechanism: merging pulls gene coverage from 7,681 to 17,964, and the extra ten thousand genes have **CD4 as their only source**, while CD4 is primary T cells with probe-based sequencing, whose magnitude estimates are inaccurate for cancer cell lines. The gain in direction is cancelled by the magnitude loss from the added coverage. Data source GSE314342, see `scripts/11_build_cd4_table.py` |
+| 2026-09-19 | **Do not invest in STATE fine-tuning** | Pre-registered criterion: "clearly below delta_lookup -> do not invest". Arc's `ST-HVG-Replogle` `zeroshot/rpe1` checkpoint scores **overall -0.0135** on our RPE1 mock, while `delta_lookup` on the same panel scores **+0.1310** -- a gap of 0.145, triggering the criterion. Broken down it is not one-sided: STATE **wins** on `fid` (+0.297 vs +0.177) and `jac` (+0.031 vs +0.008), and loses on `pds` (+0.077 vs +0.492) and `nmae` (-0.371). The reading: it captures "which genes move and in which direction" but not "which perturbation is which" -- consistent with `pert_rep: onehot`. A second, independent blocker: the onehot vocabulary has **zero overlap** with the official 300 targets, so the pretrained checkpoint cannot be submitted at all. See `scripts/10_state_benchmark.py` |
+| 2026-09-19 | **Pin the DE engine to `pdex`, never `auto`** | `auto` switches to gpudge when CUDA is present, and the organisers state outright that DE numbers differ between engines -- the same model scores differently on CPU and GPU machines, making every existing baseline incomparable. Found when cell-eval2 blocked us on a GPU machine (it refuses to fall back silently). A test now guards it |
+| 2026-09-19 | **No weak-effect floor (`min_abs_log2fc` stays 0.0)** | Diagnosis showed we call 10x as many significant genes as the real data (H1 median 2,078 vs 152), which looked like it was capping `jac`. But sweeping 0/0.15/0.25/0.4/0.6 made **both holdouts monotonically worse** (H1 +0.1707→+0.1103, RPE1 +0.0974→-0.0086), and **`jac` itself went down too** (H1 0.053→0.010). **My mechanistic reasoning was wrong**: I assumed the real 152 were all inside our 2,078, so cutting the denominator would raise Jaccard. In fact the real DE set itself contains plenty of weak-effect genes -- cutting the width cuts the intersection too, and the intersection falls faster than the union. Over-calling is not "calling a pile of false ones", it is "a wider range that is broadly right in direction". Incidental finding: the optimal threshold differs by nearly 3x between holdouts (H1~0.45 vs RPE1~0.17), so even if it worked it could not be a fixed constant |
+| 2026-09-18 | **Do not weight by precision using cell counts** | The premise is backwards. Perturbations with more cells transfer **worse** (Spearman rho = -0.142, p=1.5e-10; Q1 10-108 cells transfers at r=0.115 vs Q4 266+ cells at r=0.078). Mechanism: **cell count is a readout of essentiality, not of precision** -- pooled CRISPRi knocking down an essential gene depletes it, cell count vs effect strength is rho = **-0.859**, while against knockdown efficiency (`fold_expr`) it is only -0.052. Low cell count = strong effect = stereotyped stress response = conserved; high cell count = weak and specific = poor transfer. Weighting by precision would upweight exactly the worst-transferring set. **Rejected in ten minutes without writing any feature code.** |
+| 2026-09-18 | **Do not conserve library size** | The concern is real -- log2FC is computed from CPM (a proportion) but applied as an absolute count multiplier with no renormalisation. But measured drift has a median of 0.9993, p5-p95 of 0.984-1.021, and zero perturbations deviating by more than 10% (266 perturbations with table entries). CPM-derived log2FC is itself roughly composition-balanced. And the control cells' own library spread is 5.7x -- a 0.07% systematic shift is 0.002 counts for a gene at count~3, gone before integer rounding. **Rejected in ten minutes without writing any feature code.** See `scripts/08_rounding_check.py` |
+| 2026-09-17 | **Make stochastic rounding the default** | `np.rint` is biased -- count=3 times 1.15 gives 3.45, rounds back to 3, and the effect vanishes; low-count genes are the most common in scRNA-seq, so what gets erased is the most common case. Stochastic rounding conserves the expectation. Intended vs actual log2FC correlation 0.854 → 0.980; **both holdouts move the same way**: H1 +0.1812→+0.1857, RPE1 +0.0844→+0.1148. The gain concentrates in `pds`/`fid` (the two that look at direction) and `mse` does not budge -- mechanism and result agree. Density did not get worse (5,876 vs 5,952 stored/cell). **This is the first positive change after seven negative results**, and it estimates nothing from the r~0.10 data; it fixes a numerical artefact. See `scripts/08_rounding_check.py` |
+| 2026-09-17 | **Do not use different parameters for TF targets** | All three holdouts agree: TFs' `overall` is below non-TFs' (RPE1 0.065 vs 0.072, Jurkat 0.162 vs 0.236, HepG2 0.086 vs 0.131), in the same direction as the transfer measurement (TF r=0.041 vs 0.099). **But the pre-registered criterion was not met** -- TFs are not ~0 but clearly positive on all three lines (`pds` 0.23-0.49). So the reason not to scale becomes a stronger one: scaling would discard signal that is genuinely there, and `pds` is insensitive to magnitude, so scaling could never rescue it anyway. See `scripts/06_tf_subset_scores.py` |
+| 2026-09-17 | **Do not adopt guide averaging** | Only 8% of genes have several guides; after averaging, H1 -0.0012 and RPE1 -0.012 -- it dilutes the signal instead |
+| 2026-09-17 | **Stop every attempt at "post-hoc adjustment of the same lookup table"** | Five ideas, all rejected on clean holdouts. The four-line transfer matrix shows the cross-cell-line signal is uniformly weak (0.06-0.09), with no hidden structure to mine. The one untested mechanistic hypothesis left is gene coverage (ablation under way) |
 
-| 2026-09-17 | **基因覆蓋率是主要槓桿** | 消融：遮掉 delta 表的基因，overall 在 H1/RPE1 上陡峭單調下降（100%→10%：0.142→0.018 / 0.062→−0.040），100% 處無飽和。五個事後調整都失敗是因為困在 41% 覆蓋率裡。下一步是插補未覆蓋的 59% |
+| 2026-09-17 | **Gene coverage is the main lever** | Ablation: masking genes out of the delta table makes overall fall steeply and monotonically on H1/RPE1 (100%→10%: 0.142→0.018 / 0.062→-0.040), with no saturation at 100%. The five post-hoc adjustments all failed because they were trapped inside 41% coverage. The next step is imputing the uncovered 59% |
 
-| 2026-09-17 | **不採用基因插補** | 覆蓋率 41%→98%，overall 動了 −0.00002。診斷：插補機制本身可用（餵真值時 r=0.334），但源頭訊號只有 r=0.123，輸出剩 r=0.014 —— 誤差相乘，插補不出源頭沒有的資訊 |
-| 2026-09-17 | **停止所有以 K562 查表為唯一來源的改良** | 六個想法全部否決，瓶頸都是同一個數字：跨細胞株轉移 r≈0.09–0.12。消融說的是「更多**有訊號**的基因」而不是「更多基因」 |
-| 2026-09-17 | 下一個方向是**學 context 適應函數** | 手上有四條線 × ~2,000 共同擾動的網格。學「效應在 X → 效應在 Y」而不是假設守恆。可在 H1（第五條）上乾淨驗證。多天工程 |
+| 2026-09-17 | **Do not adopt gene imputation** | Coverage 41%→98%, and overall moved by -0.00002. Diagnosis: the imputation mechanism itself works (r=0.334 when fed ground truth), but the source signal is only r=0.123 and the output is left at r=0.014 -- the errors multiply, and imputation cannot create information the source does not have |
+| 2026-09-17 | **Stop every improvement that uses the K562 lookup table as the only source** | Six ideas, all rejected, all bottlenecked on the same number: cross-cell-line transfer r~0.09-0.12. What the ablation says is "more genes **with signal**", not "more genes" |
+| 2026-09-17 | The next direction is **learning a context adaptation function** | We have a grid of four lines x ~2,000 shared perturbations. Learn "effect in X -> effect in Y" instead of assuming conservation. Can be validated cleanly on H1 (a fifth line). Several days of engineering |
 
-| 2026-09-17 | **不採用 context 適應函數** | H1 上 0.128 vs 直接照抄 0.142。診斷出兩個機制（最小平方在 r≈0.10 時正確地把效應縮到 0.13 倍，但 pds 不看幅度；β·Δ 與截距是擾動無關的常數，會讓 300 個擾動彼此變像）。兩個修正救回 0.060→0.128 但仍不足 |
-| 2026-09-17 | **逐基因重新加權這條路確定走不通** | 三種獨立的權重推導（兩條線相關性、四條線共識、擬合的適應係數）在 H1 上分別是 −0.0032 / +0.0015 / −0.013。能轉移的訊號在基因間分布均勻，沒有可挖的結構 |
-| 2026-09-17 | 下一步若要繼續，必須換模型族 | 「K562 pseudo-bulk 查表 + 事後處理」已在局部最佳解。改進要來自直接從單細胞分布學習（如 Arc 的 State），而非從 pseudo-bulk delta 出發 |
+| 2026-09-17 | **Do not adopt the context adaptation function** | 0.128 on H1 against 0.142 for copying straight over. Two mechanisms diagnosed (at r~0.10 least squares correctly shrinks the effect to 0.13x, but pds ignores magnitude; beta*Delta and the intercept are perturbation-independent constants that make the 300 perturbations resemble each other). The two fixes recovered 0.060→0.128 but it is still not enough |
+| 2026-09-17 | **The per-gene reweighting route is definitively closed** | Three independent weight derivations (two-line correlation, four-line consensus, fitted adaptation coefficients) give -0.0032 / +0.0015 / -0.013 respectively on H1. The transferable signal is distributed evenly across genes, with no structure to mine |
+| 2026-09-17 | To go further we have to change model family | "K562 pseudo-bulk lookup table + post-processing" is at a local optimum. Improvement has to come from learning directly from the single-cell distribution (such as Arc's State), not from pseudo-bulk deltas |
 
-## 待決
+## Open
 
-- [ ] 兩人各自的求職方向（comp-bio scientist vs ML engineer）→ 影響是否要投資 R/Nextflow
-- [ ] 公開訓練資料選哪幾個（注意 context B/C 是上皮系，公開 Perturb-seq 稀缺）
-- [x] ~~AWS 兩個配額申請~~ 2026-09-15 送出，Standard→16、G and VT→8，等審核
-- [x] ~~第一次提交~~ 2026-09-16 完成，Overall -0.3143、Rank 884，見 `results.md`
-- [ ] **第二週主攻 `pds`** —— delta 查表模型（會連帶改善 reach / nmae / fid）
-- [ ] 盤點可用的公開 Perturb-seq 來源（目標 ≥3 個，不只 Replogle）
-- [x] ~~算 Replogle 的重疊率~~ genome-wide 71%、essential 0%，見 `datasets.md`
-- [ ] 算其餘候選資料集的重疊率（`datlinger_2017` Jurkat 等）
-- [ ] 寫 delta 查表模型：271/300 可查表，7,590/18,533 個基因有 delta，其餘預測不變
-- [ ] 剩下 29 個沒被涵蓋的 target：先預測不變，之後用 scATAC/scRNA 的 pathway enrichment 補
-- [x] ~~本地 mock challenge~~ 2026-09-16 跑通。delta_lookup 的 pds 0.478 → 0.601
-- [ ] 加入第二、第三個資料集後，轉移差距會不會從 0.08 往上走
-- [ ] **加第二、第三個資料集** —— 最大的槓桿。我們單一來源拿 rank 530，外部六個來源拿 rank 45
-- [x] ~~按信心縮放~~ 有效但有洩漏。p=0.5 在 mock 上四個指標改善
-- [x] ~~下載 2025 VCC H1 hESC 做乾淨驗證~~ 做了，**推翻了按信心縮放**
-- [x] ~~覆蓋率是否為主因~~ 是。消融證實，見 results.md
-- [x] ~~插補未覆蓋基因~~ 否決，見 results.md
-- [x] ~~context 適應函數~~ 否決，見 results.md
-- [ ] 評估是否投入 State fine-tune（換模型族，需要 GPU 配額 —— 申訴中）
-- [ ] `mse` 正好在下界 0（完全等同 context 平均譜），有 +0.220 完全沒開發
-- [ ] v1 的已知限制：乘性套用讓「原本是 0 的基因無法上調」。先量影響再決定要不要處理
-- [ ] `jac` 在 baseline 反而較好（0.200 vs 0.071）—— 值得看一眼為什麼，雖然它只佔 1.1%
-- [ ] 要不要試 Arc 的 State（官方明載它「不足以贏得比賽」，但可當 benchmark）
+- [ ] Each of our job-hunting directions (comp-bio scientist vs ML engineer) -> affects whether to invest in R/Nextflow
+- [ ] Which public training datasets to use (note that contexts B/C are epithelial, where public Perturb-seq is scarce)
+- [x] ~~Two AWS quota requests~~ submitted 2026-09-15, Standard→16 and G and VT→8, awaiting review
+- [x] ~~First submission~~ done 2026-09-16, Overall -0.3143, Rank 884, see `results.md`
+- [ ] **Week two targets `pds`** -- the delta lookup model (which should improve reach / nmae / fid along the way)
+- [ ] Inventory the usable public Perturb-seq sources (target >=3, not just Replogle)
+- [x] ~~Compute Replogle's overlap~~ genome-wide 71%, essential 0%, see `datasets.md`
+- [ ] Compute overlap for the remaining candidate datasets (`datlinger_2017` Jurkat and others)
+- [ ] Write the delta lookup model: 271/300 have table entries, 7,590/18,533 genes have a delta, the rest predict no change
+- [ ] The 29 uncovered targets: predict no change for now, fill in later with scATAC/scRNA pathway enrichment
+- [x] ~~Local mock challenge~~ working 2026-09-16. delta_lookup's pds 0.478 → 0.601
+- [ ] After adding a second and third dataset, does the transfer gap move above 0.08
+- [ ] **Add a second and third dataset** -- the biggest lever. Our single source gets rank 530; six sources outside got rank 45
+- [x] ~~Scale by confidence~~ effective but leaky. p=0.5 improved four metrics on the mock
+- [x] ~~Download the 2025 VCC H1 hESC for clean validation~~ done, and it **refuted scaling by confidence**
+- [x] ~~Is coverage the main cause~~ yes. Confirmed by ablation, see results.md
+- [x] ~~Impute uncovered genes~~ rejected, see results.md
+- [x] ~~Context adaptation function~~ rejected, see results.md
+- [ ] Assess whether to invest in State fine-tuning (a change of model family, needs GPU quota -- under appeal)
+- [ ] `mse` sits exactly at its lower bound of 0 (identical to the context mean profile), leaving +0.220 entirely undeveloped
+- [ ] Known v1 limitation: multiplicative application means "genes that start at 0 cannot be upregulated". Measure the impact before deciding whether to handle it
+- [ ] `jac` is actually better at baseline (0.200 vs 0.071) -- worth a look at why, even though it is only 1.1%
+- [ ] Whether to try Arc's State (the organisers state plainly it is "not sufficient to win the challenge", but it can serve as a benchmark)

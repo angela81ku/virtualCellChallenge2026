@@ -1,15 +1,17 @@
-"""本地模擬比賽。
+"""Local mock challenges.
 
-拿不到 validation 的 ground truth, 所以要自己造題。兩種:
+We cannot get the validation ground truth, so we have to build our own tasks. Two kinds:
 
 `synthetic_challenge`
-    只用對照細胞, 人工加上**已知的** knockdown 效應。答案完全可控,
-    所以拿來驗證管線本身 —— 指標算得對不對、契約擋不擋得住錯誤格式。
-    **它不能用來判斷模型的生物學好壞**, 因為效應是我們自己編的。
+    Control cells only, with a **known** knockdown effect added by hand. The answer is fully
+    controlled, so this validates the pipeline itself -- whether the metrics compute correctly
+    and whether the contract blocks malformed output.
+    **It cannot judge a model's biology**, because we invented the effect ourselves.
 
 `holdout_challenge`
-    從公開 Perturb-seq 造題: 某條 cell line 只交出對照細胞, 擾動後的資料
-    留著當答案。完全複製官方的 zero-shot 設定。這才是用來做決策的那個。
+    Build a task from public Perturb-seq: one cell line hands over only its control cells, and
+    the perturbed data is kept as the answer. An exact replica of the official zero-shot setup.
+    This is the one decisions are made on.
 """
 
 from __future__ import annotations
@@ -26,17 +28,17 @@ from vcc.contracts import CONTROL_LABEL, PERT_COL, GeneSpace, PredictionRequest
 
 @dataclass
 class MockChallenge:
-    """一道本地題目: 給模型的請求, 以及留著的答案。"""
+    """One local task: the request given to the model, plus the withheld answer."""
 
     request: PredictionRequest
     truth: ad.AnnData
-    """含對照細胞 —— 計分需要 (見 harness.attach_controls 的說明)。"""
+    """Includes control cells -- scoring needs them (see the note on harness.attach_controls)."""
 
     train: list[ad.AnnData]
-    """模型可以用的訓練資料。zero-shot 設定下是空的。"""
+    """Training data the model may use. Empty in the zero-shot setup."""
 
     effects: dict[str, np.ndarray] | None = None
-    """synthetic 專用: 每個 target 實際被改動的基因索引, 用來核對指標。"""
+    """synthetic only: the gene indices actually modified per target, for checking the metrics."""
 
 
 def synthetic_challenge(
@@ -50,26 +52,27 @@ def synthetic_challenge(
     knockdown: float = 0.2,
     seed: int = 0,
 ) -> MockChallenge:
-    """人工造出已知效應的 ground truth。
+    """Fabricate a ground truth with known effects.
 
-    每個 target: 抽 n_cells 顆對照細胞, 把 target 自己與 n_downstream 個
-    隨機下游基因的 count 乘上 `knockdown` 後取整。這模擬 CRISPRi 的
-    直接效應加上次級效應。
+    Per target: draw n_cells control cells, then multiply the counts of the target itself and of
+    n_downstream random downstream genes by `knockdown` and round. This mimics CRISPRi's direct
+    effect plus secondary effects.
 
-    **只用來驗證管線**, 不要拿它的分數推論模型好壞。
+    **For pipeline validation only**; do not infer model quality from its scores.
 
-    `n_downstream` 預設 300 不是隨手取的: 效應太弱時官方評分器會直接 raise ——
+    The `n_downstream` default of 300 is not arbitrary: when the effect is too weak the
+    official scorer raises outright --
 
         expr_mse_unbiased_capped_norm: the sum of expr_distance_unbiased ...
         is not positive ... this reference panel carries no measurable
         aggregate effect at this cell depth
 
-    也就是**題目本身不合格**, 不是模型的問題。18,533 個基因裡只動幾十個,
-    在 pseudobulk 上量不出來; 真實 CRISPRi 通常影響數百個基因。
+    which means **the task itself is invalid**, not that the model is bad. Moving only a few dozen
+    of 18,533 genes is not measurable in pseudobulk; real CRISPRi usually affects hundreds.
     """
     rng = np.random.default_rng(seed)
     if basal.X is None:
-        raise ValueError("basal.X 是 None")
+        raise ValueError("basal.X is None")
     X = sparse.csr_matrix(basal.X)
     idx_of = gene_space.index
 
@@ -104,7 +107,7 @@ def synthetic_challenge(
         var=pd.DataFrame(index=list(gene_space.genes)),
     )
 
-    # 給模型的 basal 用另一批細胞, 避免它「看過答案」
+    # Give the model a different batch of cells as basal, so it cannot "have seen the answer"
     held = np.setdiff1d(np.arange(X.shape[0]), np.unique(np.concatenate([ctrl_rows])))
     request = PredictionRequest(
         context=context,
@@ -124,13 +127,14 @@ def holdout_challenge(
     n_targets: int | None = None,
     seed: int = 0,
 ) -> MockChallenge:
-    """從公開 Perturb-seq 造 zero-shot 題目。
+    """Build a zero-shot task from public Perturb-seq.
 
-    `holdout` 那條 cell line 只交出對照細胞當作 basal, 擾動後的資料留著
-    當答案; 其餘 cell line 全部給模型當訓練資料。這完全複製官方的設定。
+    The `holdout` cell line hands over only its control cells as basal and keeps the perturbed
+    data as the answer; every other cell line goes to the model as training data. This replicates
+    the official setup exactly.
     """
     if holdout not in sources:
-        raise KeyError(f"{holdout} 不在 sources 裡: {sorted(sources)}")
+        raise KeyError(f"{holdout} is not in sources: {sorted(sources)}")
 
     rng = np.random.default_rng(seed)
     truth = sources[holdout]

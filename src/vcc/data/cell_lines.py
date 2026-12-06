@@ -1,7 +1,8 @@
-"""把多條細胞株的 Perturb-seq 統一成 (log2FC 表, 基線表現) 的形式。
+"""Harmonise Perturb-seq from several cell lines into (log2FC table, baseline expression).
 
-四條線（K562 / RPE1 / Jurkat / HepG2）共用同一批 ~2,000 個 essential 擾動,
-那是學「效應如何隨細胞株改變」的訓練網格。見 `docs/transfer.md`。
+The four lines (K562 / RPE1 / Jurkat / HepG2) share the same batch of ~2,000 essential
+perturbations: that is the training grid for learning "how an effect changes with cell line".
+See `docs/transfer.md`.
 """
 
 from __future__ import annotations
@@ -25,17 +26,21 @@ def _is_control(name: str) -> bool:
 
 @dataclass
 class CellLineData:
-    """一條細胞株的擾動效應與基線狀態, 都對齊官方基因空間。"""
+    """One cell line's perturbation effects and baseline state, both aligned to the official gene
+    space.
+    """
 
     name: str
     log2fc: dict[str, np.ndarray]
-    """擾動 symbol -> 長度 len(gene_space) 的向量, 沒量到的位置為 NaN。"""
+    """Perturbation symbol -> a vector of length len(gene_space); NaN where not measured."""
 
     baseline: np.ndarray
-    """對照細胞的 log1p(CPM), 沒量到的位置為 NaN。**zero-shot 時唯一拿得到的 context 資訊。**"""
+    """log1p(CPM) of the control cells; NaN where not measured. **The only context information
+    available zero-shot.**
+    """
 
     measured: np.ndarray
-    """布林遮罩: 這條線實際量到哪些基因。"""
+    """Boolean mask: which genes this line actually measured."""
 
     def __len__(self) -> int:
         return len(self.log2fc)
@@ -53,7 +58,7 @@ def _assemble(
 ) -> CellLineData:
     is_ctrl = np.array([_is_control(c) for c in cats])
     if not is_ctrl.any():
-        raise ValueError(f"{name}: 找不到對照細胞")
+        raise ValueError(f"{name}: no control cells found")
     control = cpm[is_ctrl].mean(axis=0)
     lfc = np.log2((cpm + 1) / (control + 1))
 
@@ -73,25 +78,27 @@ def _assemble(
 
 
 def _gene_mapping(source_genes: list[str], gene_space: GeneSpace) -> tuple[np.ndarray, np.ndarray]:
-    """**兩邊都轉大寫再比對** —— 官方空間有 301 個像 C1orf112 的混合大小寫名稱。"""
+    """**Upper-case both sides before matching** -- the official space has 301 mixed-case names like
+    C1orf112.
+    """
     pos = {g.upper(): i for i, g in enumerate(gene_space.genes)}
     pairs = [(i, pos[g.upper()]) for i, g in enumerate(source_genes) if g.upper() in pos]
     if not pairs:
-        raise ValueError("基因符號與官方空間沒有交集")
+        raise ValueError("gene symbols do not intersect the official space")
     return np.array([i for i, _ in pairs]), np.array([j for _, j in pairs])
 
 
 def load_pseudobulk_line(
     path: Path | str, gene_space: GeneSpace, *, name: str, min_cells: int = 25
 ) -> CellLineData:
-    """讀 Replogle 格式的 pseudo-bulk（每列一個擾動）。"""
+    """Read Replogle-format pseudo-bulk (one row per perturbation)."""
     adata = ad.read_h5ad(path)
     X = np.asarray(adata.X, dtype=np.float64)
     cpm = X / np.clip(X.sum(axis=1, keepdims=True), 1e-9, None) * 1e6
     cats = np.array(
         [str(n).split("_")[1] if len(str(n).split("_")) >= 2 else str(n) for n in adata.obs_names]
     )
-    # 對照列的 symbol 欄位就是 'non-targeting'
+    # The symbol column for control rows is literally 'non-targeting'
     n_cells = adata.obs["num_cells_filtered"].to_numpy()
     src, dst = _gene_mapping([str(g) for g in adata.var["gene_name"]], gene_space)
     return _assemble(cats, cpm, n_cells, src, dst, gene_space, name, min_cells)
@@ -105,10 +112,10 @@ def load_singlecell_line(
     pert_col: str = "gene",
     min_cells: int = 25,
 ) -> CellLineData:
-    """讀單細胞檔並就地聚合成 pseudo-bulk。
+    """Read a single-cell file and aggregate it to pseudo-bulk in place.
 
-    用稀疏指示矩陣做 group-by sum, **不 densify** —— 26 萬 × 8,882 的矩陣
-    攤開會吃掉 9 GB。
+    Group-by sum via a sparse indicator matrix, **never densifying** -- expanding a
+    260,000 x 8,882 matrix would eat 9 GB.
     """
     adata = ad.read_h5ad(path)
     labels = adata.obs[pert_col].astype(str).str.upper().to_numpy()
@@ -127,7 +134,7 @@ def load_singlecell_line(
 
 
 def shared_perturbations(lines: list[CellLineData]) -> list[str]:
-    """所有線都有的擾動。"""
+    """Perturbations present in every line."""
     common: set[str] | None = None
     for line in lines:
         keys = set(line.log2fc)
@@ -136,7 +143,7 @@ def shared_perturbations(lines: list[CellLineData]) -> list[str]:
 
 
 def shared_genes(lines: list[CellLineData]) -> np.ndarray:
-    """所有線都量到的基因。"""
+    """Genes measured in every line."""
     mask = np.ones(len(lines[0].measured), dtype=bool)
     for line in lines:
         mask &= line.measured

@@ -1,16 +1,18 @@
-"""統一評估入口。兩人跑實驗都用這個, 分數才可比。
+"""The single evaluation entry point. Both of us run experiments through this so scores compare.
 
-用官方的 `cell-eval2` (與 Arc 線上計分同一套程式碼), 不自己重寫六個指標 ——
-自作的近似版會在關鍵時刻誤導決策。
+Uses the official `cell-eval2` (the same code Arc scores with online) rather than
+reimplementing the six metrics -- a homemade approximation would mislead us at the worst moment.
 
-## 兩個非顯而易見的坑 (2026-09-14 實測)
+## Two non-obvious traps (measured 2026-09-14)
 
-1. **preset 的 `pert_col` 預設是 `"target"`, 但比賽提交檔用 `"target_gene"`。**
-   不覆寫不會報錯, 只會算出無意義的分數。
+1. **The preset's `pert_col` defaults to `"target"`, but challenge submissions use
+   `"target_gene"`.**
+   Not overriding it raises no error; it just computes a meaningless score.
 
-2. **本機計分時, 預測必須帶對照列 —— 儘管提交檔嚴禁帶。**
-   `cell_eval2.io.validate_pair` 要求兩邊的擾動集合完全相同。Arc 那邊顯然是
-   在計分前才把真實對照併進來。`attach_controls()` 就是做這件事。
+2. **Local scoring requires the prediction to carry control rows -- even though the submission
+   file strictly forbids them.** `cell_eval2.io.validate_pair` requires identical perturbation
+   sets on both sides. Arc evidently merges the real controls in just before scoring.
+   `attach_controls()` does exactly that.
 """
 
 from __future__ import annotations
@@ -36,9 +38,9 @@ from vcc.contracts import CONTROL_LABEL, PERT_COL
 
 PRESET = "vcc2026"
 
-#: 官方 profile 展開後的原始指標名 -> 六個計分指標的短名。
-#: 其餘 (expr_mse_unbiased / expr_distance_unbiased / expr_real_mass_ratio)
-#: 是 mse 的中間量, 不單獨計分。
+#: Raw metric names from the expanded official profile -> short names of the six scoring metrics.
+#: The rest (expr_mse_unbiased / expr_distance_unbiased / expr_real_mass_ratio) are
+#: intermediates of mse and are not scored on their own.
 METRIC_SHORT_NAMES = {
     "pds_cosine": "pds",
     "expr_mse_unbiased_capped_norm": "mse",
@@ -49,34 +51,35 @@ METRIC_SHORT_NAMES = {
 }
 
 
-#: DE 引擎。**明確鎖定, 不用 'auto'。**
+#: The DE engine. **Pinned explicitly; never 'auto'.**
 #:
-#: `auto` 會依機器有沒有 CUDA 換引擎, 而官方明說「DE numbers differ between
-#: engines」—— 同一個模型在 CPU 機器與 GPU 機器上會拿到不同分數, 我們所有既有
-#: 的基線就全部不可比。2026-09-19 在 GPU 機器上被這個擋下來才發現。
+#: `auto` switches engine depending on whether the machine has CUDA, and the organisers state
+#: outright that "DE numbers differ between engines" -- the same model would score differently on
+#: a CPU and a GPU machine, making every existing baseline incomparable. Found on 2026-09-19
+#: when cell-eval2 blocked us on a GPU machine.
 DE_BACKEND = "pdex"
 
 
 def official_config(**overrides: object) -> EvalConfig:
-    """官方 vcc2026 設定, 已修正 `pert_col` 並鎖定 DE 引擎。"""
+    """The official vcc2026 config, with `pert_col` corrected and the DE engine pinned."""
     cfg = EvalConfig.from_preset(PRESET)
     cfg = dataclasses.replace(cfg, de=dataclasses.replace(cfg.de, backend=DE_BACKEND))
     return dataclasses.replace(cfg, pert_col=PERT_COL, **overrides)  # type: ignore[arg-type]
 
 
 def attach_controls(pred: ad.AnnData, real: ad.AnnData, *, pert_col: str = PERT_COL) -> ad.AnnData:
-    """把 real 的對照細胞併到 pred 後面, 讓兩邊的擾動集合一致。
+    """Append real's control cells to pred so both sides have the same perturbation set.
 
-    只在**本機計分**時用。提交檔含對照列會被整份退回。
-    設定是 `control_source="real"`, 所以對照側的數值本來就取自 real ——
-    這裡併進來的是同一批細胞, 不會改變分數的定義。
+    For **local scoring only**. A submission containing control rows is rejected outright.
+    The config is `control_source="real"`, so the control side's values come from real anyway --
+    what gets merged in here is the same batch of cells, and does not change the score's definition.
     """
     if CONTROL_LABEL in set(pred.obs[pert_col].astype(str)):
         return pred
 
     mask = real.obs[pert_col].astype(str) == CONTROL_LABEL
     if not mask.any():
-        raise ValueError(f"real 裡沒有 {CONTROL_LABEL} 細胞, 無法計分")
+        raise ValueError(f"real has no {CONTROL_LABEL} cells, so it cannot be scored")
 
     ctrl = real[mask.to_numpy()].copy()
     ctrl.obs_names = [f"attached_ctrl_{i}" for i in range(ctrl.n_obs)]
@@ -86,10 +89,11 @@ def attach_controls(pred: ad.AnnData, real: ad.AnnData, *, pert_col: str = PERT_
 
 
 def baseline_reference(real: ad.AnnData, config: EvalConfig | None = None):
-    """算出「對每個擾動都預測 context 平均譜」的那條基準線, 也就是官方的 0 分點。
+    """Compute the baseline that predicts the context mean profile for every perturbation: the
+    official 0 point.
 
-    很慢 (小規模 mock 約 40 秒), 而且**同一份 ground truth 只需要算一次** ——
-    把回傳值傳給 `evaluate(..., baseline=...)` 重複使用。
+    Slow (about 40 s on a small mock), and **only needs computing once per ground truth** --
+    pass the return value to `evaluate(..., baseline=...)` to reuse it.
     """
     cfg = config if config is not None else official_config()
     return build_generic_baseline(real, config=cfg)
@@ -97,16 +101,18 @@ def baseline_reference(real: ad.AnnData, config: EvalConfig | None = None):
 
 @dataclass
 class EvalResult:
-    """一次評估的完整結果。"""
+    """The complete result of one evaluation."""
 
     per_pert: pl.DataFrame
-    """長格式 (perturbation, metric, value) —— 錯誤分析的主要素材。"""
+    """Long format (perturbation, metric, value) -- the main material for error analysis."""
 
     aggregate: pl.DataFrame
-    """每個指標在整個 panel 上的聚合值（原始尺度）。"""
+    """Each metric aggregated over the whole panel (raw scale)."""
 
     scored: pl.DataFrame | None = None
-    """相對 baseline 的分數, 與排行榜同尺度。需要傳入 `baseline`。"""
+    """Scores relative to the baseline, on the leaderboard's scale. Requires `baseline` to be
+    passed.
+    """
 
     context: str | None = None
     model: str | None = None
@@ -114,10 +120,11 @@ class EvalResult:
 
     @property
     def overall(self) -> float | None:
-        """六個指標的未加權平均, 對應排行榜的 Overall。沒有 baseline 就是 None。
+        """The unweighted mean of the six metrics, matching the leaderboard's Overall. None without
+        a baseline.
 
-        **這是唯一該拿來比較模型的數字。** 六個原始值方向不同、尺度不同,
-        用肉眼比較會得出錯誤結論。
+        **This is the only number that should be used to compare models.** The six raw values
+        point in different directions and sit on different scales; eyeballing them misleads.
         """
         if self.scored is None:
             return None
@@ -125,7 +132,7 @@ class EvalResult:
         return float(row["from_baseline"][0]) if row.height else None
 
     def scored_metrics(self) -> dict[str, float]:
-        """逐指標的 baseline-relative 分數, 用短名。"""
+        """Per-metric baseline-relative scores, under the short names."""
         if self.scored is None:
             return {}
         vals = dict(zip(self.scored["metric"], self.scored["from_baseline"], strict=True))
@@ -134,8 +141,11 @@ class EvalResult:
         }
 
     def short(self) -> dict[str, float]:
-        """六個計分指標的聚合值, 用短名。缺的指標不會出現在結果裡。"""
-        # aggregate_metrics 的欄位是 metric / mean / agg —— 值在 "mean", "agg" 是方法名
+        """Aggregated values of the six scoring metrics, under the short names. Missing metrics are
+        absent.
+        """
+        # aggregate_metrics' columns are metric / mean / agg -- the value is in "mean"; "agg" is the
+        # method name
         col = "mean" if "mean" in self.aggregate.columns else "value"
         rows = dict(zip(self.aggregate["metric"], self.aggregate[col], strict=True))
         return {
@@ -143,7 +153,7 @@ class EvalResult:
         }
 
     def worst(self, metric: str, n: int = 15) -> pl.DataFrame:
-        """某個指標上表現最差的 n 個擾動。metric 可用短名或完整名。"""
+        """The n worst-performing perturbations on a metric. `metric` takes a short or full name."""
         full = next((f for f, s in METRIC_SHORT_NAMES.items() if s == metric), metric)
         return (
             self.per_pert.filter(pl.col("metric") == full).sort("value", descending=False).head(n)
@@ -160,10 +170,10 @@ def evaluate(
     auto_attach_controls: bool = True,
     baseline: object | None = None,
 ) -> EvalResult:
-    """用官方 vcc2026 profile 評估一次預測。
+    """Evaluate one prediction with the official vcc2026 profile.
 
-    傳入 `baseline`（來自 `baseline_reference()`）就會一併算出
-    **與排行榜同尺度**的分數與 `overall` —— 那是唯一該拿來比較模型的數字。
+    Passing `baseline` (from `baseline_reference()`) also computes the scores **on the
+    leaderboard's scale** and `overall` -- the only number that should be used to compare models.
     """
     cfg = config if config is not None else official_config()
     pred_ad = ad.read_h5ad(pred) if isinstance(pred, Path) else pred
@@ -192,10 +202,10 @@ def evaluate(
 
 
 def compare(results: list[EvalResult], *, scaled: bool = True) -> pl.DataFrame:
-    """多個實驗並排比較。輸出可直接貼進 PR。
+    """Compare several experiments side by side. The output can be pasted straight into a PR.
 
-    有 baseline 時預設輸出**與排行榜同尺度**的分數並附上 `overall`;
-    `scaled=False` 則輸出原始指標值。
+    With a baseline, the default output is on **the leaderboard's scale** plus `overall`;
+    `scaled=False` outputs the raw metric values instead.
     """
     rows = []
     for r in results:
@@ -212,9 +222,9 @@ def compare(results: list[EvalResult], *, scaled: bool = True) -> pl.DataFrame:
 
 
 def sparsity_report(pred: ad.AnnData) -> dict[str, float]:
-    """提交前的體積檢查 —— 官方擋的是 stored entries 不是檔案大小。"""
+    """Pre-submission size check -- the organisers cap stored entries, not file size."""
     if pred.X is None:
-        raise ValueError("AnnData.X 是 None")
+        raise ValueError("AnnData.X is None")
     X = sparse.csr_matrix(pred.X)
     stored = X.nnz
     lib = np.asarray(X.sum(axis=1)).ravel()

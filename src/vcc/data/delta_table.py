@@ -1,10 +1,10 @@
-"""從公開 Perturb-seq 的 pseudo-bulk 建 delta 查表。
+"""Build a delta lookup table from public Perturb-seq pseudo-bulk.
 
-「knockdown 基因 g 會讓每個基因往哪個方向動多少」—— 這是我們唯一能從外部
-取得的擾動知識。官方資料裡完全沒有（見 `CLAUDE.md`）。
+"How far, and in which direction, knocking down gene g moves every other gene" -- this is the
+only perturbation knowledge we can get externally. The official data has none (see `CLAUDE.md`).
 
-資料來源: Replogle et al. 2022 的 **pseudo-bulk**（357 MB），不是單細胞
-（65.8 GB）。查表只需要每個擾動的平均表現譜。
+Source: the **pseudo-bulk** of Replogle et al. 2022 (357 MB), not the single-cell version
+(65.8 GB). A lookup table only needs each perturbation's mean expression profile.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from vcc.contracts import GeneSpace
 CONTROL_TAG = "non-targeting"
 
 
-#: obs index 形如 '0_A1BG_P1_ENSG00000121410'
+#: obs index looks like '0_A1BG_P1_ENSG00000121410'
 def perturbation_symbol(name: str) -> str | None:
     parts = str(name).split("_")
     return parts[1].upper() if len(parts) >= 2 else None
@@ -29,13 +29,13 @@ def perturbation_symbol(name: str) -> str | None:
 
 @dataclass
 class DeltaTable:
-    """每個 target 的 log2 fold change，已對齊到官方基因空間。"""
+    """log2 fold change per target, aligned to the official gene space."""
 
     log2fc: dict[str, np.ndarray]
-    """target symbol -> 長度 len(gene_space) 的向量。沒量到的基因為 0。"""
+    """target symbol -> a vector of length len(gene_space). 0 for genes that were not measured."""
 
     covered_genes: np.ndarray
-    """布林遮罩：哪些基因在來源資料裡真的被量到。"""
+    """Boolean mask: which genes were actually measured in the source data."""
 
     source: str
 
@@ -62,10 +62,11 @@ def build_delta_table(
     max_fold_expr: float = 1.0,
     pseudocount: float = 1.0,
 ) -> DeltaTable:
-    """讀 Replogle pseudo-bulk，算 log2FC 並對齊到官方基因空間。
+    """Read Replogle pseudo-bulk, compute log2FC and align it to the official gene space.
 
-    `max_fold_expr` 預設 **1.0（不過濾）**。實測顯示嚴格過濾 knockdown 效率
-    不會提升跨細胞株的轉移訊號，只會損失覆蓋率 —— 見 `docs/transfer.md`。
+    `max_fold_expr` defaults to **1.0 (no filtering)**. Measurement shows that filtering hard on
+    knockdown efficiency does not improve cross-cell-line transfer signal, it only costs
+    coverage -- see `docs/transfer.md`.
     """
     path = Path(path)
     adata = ad.read_h5ad(path)
@@ -75,7 +76,7 @@ def build_delta_table(
     names = [str(n) for n in adata.obs_names]
     is_ctrl = np.array([CONTROL_TAG in n.lower() for n in names])
     if not is_ctrl.any():
-        raise ValueError(f"{path.name} 裡找不到 {CONTROL_TAG} 對照列")
+        raise ValueError(f"no {CONTROL_TAG} control rows found in {path.name}")
     control = X[is_ctrl].mean(axis=0)
 
     keep = (
@@ -84,14 +85,14 @@ def build_delta_table(
         & (adata.obs["fold_expr"].to_numpy() <= max_fold_expr)
     )
 
-    # 來源基因 -> 官方基因空間的位置。
-    # **兩邊都轉大寫再比對**: 官方空間有 301 個像 C1orf112 的混合大小寫名稱,
-    # 只把來源轉大寫會把它們全部弄丟。
+    # Source gene -> position in the official gene space.
+    # **Upper-case both sides before matching**: the official space has 301 mixed-case names like
+    # C1orf112, and upper-casing only the source side would lose all of them.
     src_genes = [str(g).upper() for g in adata.var["gene_name"]]
     pos = {g.upper(): i for i, g in enumerate(gene_space.genes)}
     pairs = [(i, pos[g]) for i, g in enumerate(src_genes) if g in pos]
     if not pairs:
-        raise ValueError(f"{path.name} 的基因與官方基因空間沒有交集")
+        raise ValueError(f"the genes in {path.name} do not intersect the official gene space")
     src_idx = np.asarray([i for i, _ in pairs])
     dst_idx = np.asarray([j for _, j in pairs])
 
@@ -101,7 +102,7 @@ def build_delta_table(
     table: dict[str, np.ndarray] = {}
     for row_i in np.flatnonzero(keep):
         sym = perturbation_symbol(names[row_i])
-        if sym is None or sym in table:  # 同一基因多把 guide 取第一個
+        if sym is None or sym in table:  # several guides per gene: take the first
             continue
         lfc = np.log2((X[row_i, src_idx] + pseudocount) / (control[src_idx] + pseudocount))
         vec = np.zeros(len(gene_space), dtype=np.float32)
@@ -112,45 +113,52 @@ def build_delta_table(
 
 
 def merge_delta_tables(tables: Sequence[DeltaTable], *, expand_coverage: bool = True) -> DeltaTable:
-    """把多份查表合成一份, **逐基因**平均。
+    """Merge several lookup tables into one, averaging **per gene**.
 
-    2026-09-20 加。動機是發現我們對官方 300 個標的其實只有 K562 一條線:
+    Added 2026-09-20, after discovering that for the official 300 targets we really only have
+    the one K562 line:
 
-        K562 gwps    ∩ 官方 300 = 272
-        RPE1 / Nadig ∩ 官方 300 = 0
+        K562 gwps    ∩ official 300 = 272
+        RPE1 / Nadig ∩ official 300 = 0
 
-    轉移 r≈0.10 表示單一來源的估計很吵, 平均獨立來源是最基本的變異縮減。
+    Transfer r~0.10 means a single-source estimate is noisy, and averaging independent sources is
+    the most basic variance reduction there is.
 
-    ## 為什麼是逐基因而不是整條向量平均
+    ## Why per gene rather than averaging whole vectors
 
-    每個來源量到的基因不同 (K562 gwps 蓋官方空間的 41%, CD4 蓋 ~53%)。
-    整條平均的話, **只有一邊量到的基因會被砍半** —— 那不是平均, 是把訊號
-    往 0 拉。所以每個基因只在真的量到它的來源之間平均:
+    Each source measures a different set of genes (K562 gwps covers 41% of the official space,
+    CD4 about 53%). Averaging whole vectors would **halve any gene only one side measured** --
+    that is not averaging, it is dragging signal towards 0. So each gene is averaged only over
+    the sources that actually measured it:
 
         merged[g] = Σ_i log2fc_i[g]·covered_i[g] / Σ_i covered_i[g]
 
-    只有一個來源有的 target 就直接沿用該來源, 不打折。
+    A target present in only one source is carried over from that source, undiscounted.
 
     ## `expand_coverage=False`
 
-    2026-09-20 實測: 全量合併 K562+CD4 讓 `fid` 兩邊都明顯改善(平均獨立來源
-    確實讓方向更可靠), 但 `nmae`/`reach` 兩邊都變差。機制是覆蓋從 7,681 個基因
-    跳到 17,964 —— 多出的一萬個**只有 CD4 一個來源**, 而 CD4 是原代 T 細胞 +
-    探針式定序, 幅度估計對癌細胞株不準。
+    Measured 2026-09-20: merging all of K562+CD4 clearly improved `fid` on both sides (averaging
+    independent sources really does make direction more reliable), but `nmae`/`reach` got worse on
+    both. The mechanism is coverage jumping from 7,681 genes to 17,964 -- the extra ten thousand
+    have **CD4 as their only source**, and CD4 is primary T cells with probe-based sequencing,
+    whose magnitude estimates are inaccurate for cancer cell lines.
 
-    `expand_coverage=False` 把覆蓋鎖在**第一個來源**的基因上: 兩邊都量到的
-    就平均(拿方向的收益), 其餘來源獨有的基因丟掉(避開幅度的損失)。
-    對第一個來源而言這是純粹的「精煉」, 覆蓋率不變。
+    `expand_coverage=False` pins coverage to the genes of the **first source**: genes measured on
+    both sides are averaged (taking the gain in direction), and genes unique to the other sources
+    are dropped (avoiding the loss in magnitude). For the first source this is pure refinement,
+    with coverage unchanged.
     """
     if not tables:
-        raise ValueError("沒有東西可以合併")
+        raise ValueError("nothing to merge")
     if len(tables) == 1:
         return tables[0]
 
     n_genes = len(tables[0].covered_genes)
     for t in tables:
         if len(t.covered_genes) != n_genes:
-            raise ValueError("各來源的基因空間長度不同 —— 先對齊到同一個 GeneSpace")
+            raise ValueError(
+                "sources have different gene-space lengths -- align them to one GeneSpace first"
+            )
 
     if expand_coverage:
         covered = np.zeros(n_genes, dtype=bool)
@@ -171,7 +179,7 @@ def merge_delta_tables(tables: Sequence[DeltaTable], *, expand_coverage: bool = 
             total += np.asarray(vec, dtype=np.float64) * mask
             weight += mask
         vec = np.divide(total, weight, out=np.zeros(n_genes), where=weight > 0)
-        vec[~covered] = 0.0  # 鎖住覆蓋時, 範圍外的基因一律「不動」
+        vec[~covered] = 0.0  # with coverage pinned, genes outside it are always "no change"
         merged[target] = vec.astype(np.float32)
 
     return DeltaTable(

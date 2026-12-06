@@ -1,4 +1,4 @@
-"""Context 適應模型測試。合成四條細胞株, 每條有已知的縮放關係。"""
+"""Context adaptation model tests. Synthesise four cell lines with known scaling relationships."""
 
 from __future__ import annotations
 
@@ -14,7 +14,9 @@ N_PERTS = 300
 
 @pytest.fixture(scope="module")
 def synthetic_lines() -> list[CellLineData]:
-    """四條線。前 75 個基因的效應完全守恆, 後 75 個隨基線差線性縮放。"""
+    """Four lines. The first 75 genes' effects are perfectly conserved; the last 75 scale linearly
+    with the baseline difference.
+    """
     rng = np.random.default_rng(0)
     truth = rng.normal(0, 1.0, size=(N_PERTS, N_GENES))
     perts = [f"P{i:04d}" for i in range(N_PERTS)]
@@ -23,7 +25,7 @@ def synthetic_lines() -> list[CellLineData]:
     for name in ["A", "B", "C", "D"]:
         base = rng.uniform(0.5, 4.0, size=N_GENES).astype(np.float32)
         eff = truth.copy()
-        # 後半段: 效應強度正比於自己的基線
+        # Second half: effect strength is proportional to the line's own baseline
         eff[:, 75:] = truth[:, 75:] * base[75:]
         eff += rng.normal(0, 0.02, size=eff.shape)
         table = {p: eff[i].astype(np.float32) for i, p in enumerate(perts)}
@@ -48,27 +50,27 @@ def adapter(synthetic_lines) -> ContextAdapter:
 
 
 def test_uses_all_ordered_pairs(adapter: ContextAdapter) -> None:
-    """四條線應該展開成 12 個有序配對。"""
+    """Four lines should expand into 12 ordered pairs."""
     assert adapter.n_pairs == 12
     assert adapter.lines == ("A", "B", "C", "D")
 
 
 def test_conserved_genes_get_alpha_near_one(adapter: ContextAdapter) -> None:
-    """效應守恆的基因, α 應該接近 1、交互作用接近 0。"""
+    """For genes whose effect is conserved, alpha should be near 1 and the interaction near 0."""
     a = adapter.coefficients[:75]
     assert abs(np.median(a[:, 0]) - 1.0) < 0.15
     assert np.median(np.abs(a[:, 2])) < 0.15
 
 
 def test_scaling_genes_get_nonzero_interaction(adapter: ContextAdapter) -> None:
-    """效應隨基線縮放的基因, 交互作用項必須被學到。"""
+    """For genes whose effect scales with the baseline, the interaction term must be learned."""
     conserved = np.median(np.abs(adapter.coefficients[:75, 2]))
     scaling = np.median(np.abs(adapter.coefficients[75:, 2]))
     assert scaling > 3 * conserved
 
 
 def test_adapt_beats_copying(synthetic_lines, adapter: ContextAdapter) -> None:
-    """核心性質: 學到的模型必須贏過「直接照抄」。"""
+    """The core property: the learned model must beat "copy it straight over"."""
     src, tgt = synthetic_lines[0], synthetic_lines[1]
     perts = shared_perturbations(synthetic_lines)[:50]
 
@@ -81,10 +83,12 @@ def test_adapt_beats_copying(synthetic_lines, adapter: ContextAdapter) -> None:
 
 
 def test_unfitted_genes_fall_back_to_copying(synthetic_lines) -> None:
-    """沒擬合到的基因必須原封不動 —— 沒根據就不要亂改。"""
+    """Genes that were not fitted must be left untouched -- do not change what you have no basis
+    for.
+    """
     lines = [CellLineData(x.name, x.log2fc, x.baseline, x.measured.copy()) for x in synthetic_lines]
     genes = shared_genes(lines)
-    genes[-20:] = False  # 假裝最後 20 個基因沒量到
+    genes[-20:] = False  # pretend the last 20 genes were never measured
     ad = fit_context_adapter(lines, perturbations=shared_perturbations(lines), genes=genes)
     assert not ad.fitted[-20:].any()
     e = np.arange(N_GENES, dtype=np.float32)
@@ -102,7 +106,7 @@ def test_nan_inputs_do_not_propagate(synthetic_lines, adapter: ContextAdapter) -
 
 
 def test_requires_two_lines(synthetic_lines) -> None:
-    with pytest.raises(ValueError, match="至少要兩條"):
+    with pytest.raises(ValueError, match="at least two"):
         fit_context_adapter(
             synthetic_lines[:1],
             perturbations=shared_perturbations(synthetic_lines),
@@ -111,7 +115,7 @@ def test_requires_two_lines(synthetic_lines) -> None:
 
 
 def test_requires_enough_perturbations(synthetic_lines) -> None:
-    with pytest.raises(ValueError, match="共同擾動太少"):
+    with pytest.raises(ValueError, match="too few shared"):
         fit_context_adapter(
             synthetic_lines, perturbations=["P0000"], genes=shared_genes(synthetic_lines)
         )

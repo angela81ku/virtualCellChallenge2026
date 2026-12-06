@@ -1,4 +1,4 @@
-"""逐基因轉移信心的測試。用合成的兩份 pseudo-bulk，不需要公開資料。"""
+"""Per-gene transfer confidence tests. Two synthetic pseudo-bulks; no public data needed."""
 
 from __future__ import annotations
 
@@ -15,12 +15,13 @@ from vcc.data.transfer_confidence import build_gene_confidence
 N_SRC_GENES = 400
 N_PERTS = 200
 
-#: 前 100 個基因在兩邊一致（守恆），其餘是獨立噪音（不守恆）
+#: The first 100 genes agree on both sides (conserved); the rest are independent noise (not
+#: conserved)
 N_CONSERVED = 100
 
 
 def _write_bulk(path: Path, gene_space: GeneSpace, effects: np.ndarray, seed: int) -> None:
-    """把 (擾動, 基因) 的效應寫成 Replogle 格式的 pseudo-bulk。"""
+    """Write a (perturbation, gene) effect matrix out in Replogle-format pseudo-bulk."""
     rng = np.random.default_rng(seed)
     base = rng.uniform(50, 500, size=N_SRC_GENES)
     ctrl = np.stack([base * rng.uniform(0.98, 1.02, size=N_SRC_GENES) for _ in range(5)])
@@ -55,7 +56,7 @@ def pair(tmp_path_factory, gene_space: GeneSpace) -> tuple[Path, Path]:
 
 
 def test_conserved_genes_score_higher(pair, gene_space: GeneSpace) -> None:
-    """人工設定的守恆基因，信心必須明顯高於噪音基因。"""
+    """The genes set up as conserved must have clearly higher confidence than the noise genes."""
     c = build_gene_confidence(*pair, gene_space, normalize=False)
     r = c.raw_correlation
     conserved = np.nanmedian(r[:N_CONSERVED])
@@ -74,15 +75,19 @@ def test_shape_and_range(pair, gene_space: GeneSpace) -> None:
 
 
 def test_negative_correlation_clipped_to_zero(pair, gene_space: GeneSpace) -> None:
-    """負相關代表反向，不是可信 —— 官方對符號錯誤是雙倍懲罰。"""
+    """A negative correlation means inverted, not trustworthy -- the scorer double-punishes sign
+    errors.
+    """
     c = build_gene_confidence(*pair, gene_space, normalize=False)
     neg = c.raw_correlation[c.estimated] < 0
-    assert neg.any(), "測試資料應該要有一些負相關的基因"
+    assert neg.any(), "the test data should contain some negatively correlated genes"
     assert np.all(c.weight[c.estimated][neg] == 0.0)
 
 
 def test_normalize_gives_mean_one(pair, gene_space: GeneSpace) -> None:
-    """正規化是重分配強度, 不是整體縮小 —— 否則會被 round() 吃掉。"""
+    """Normalisation redistributes magnitude, it does not shrink overall -- otherwise round() eats
+    it.
+    """
     c = build_gene_confidence(*pair, gene_space, normalize=True)
     assert c.weight[c.estimated].mean() == pytest.approx(1.0, abs=1e-4)
     assert c.weight.max() > 1.0
@@ -101,7 +106,9 @@ def test_higher_power_sharpens(pair, gene_space: GeneSpace) -> None:
 
 
 def test_unestimated_genes_get_median(pair, gene_space: GeneSpace) -> None:
-    """來源沒量到的基因沒有信心可言, 用中位數填補而不是 0 或 1。"""
+    """Genes the source never measured have no confidence to speak of; fill with the median, not 0
+    or 1.
+    """
     c = build_gene_confidence(*pair, gene_space, normalize=False)
     assert not c.estimated[N_SRC_GENES:].any()
     filled = np.unique(c.weight[~c.estimated])
@@ -110,12 +117,12 @@ def test_unestimated_genes_get_median(pair, gene_space: GeneSpace) -> None:
 
 
 def test_requires_enough_shared_perturbations(pair, gene_space: GeneSpace) -> None:
-    with pytest.raises(ValueError, match="不足"):
+    with pytest.raises(ValueError, match="fewer than"):
         build_gene_confidence(*pair, gene_space, min_perturbations=N_PERTS + 1)
 
 
 def test_model_applies_weights(pair, gene_space: GeneSpace, targets: list[str]) -> None:
-    """套上權重之後, 低信心基因的 log2FC 必須被壓小。"""
+    """After the weights are applied, low-confidence genes' log2FC must be shrunk."""
     from vcc.data.delta_table import build_delta_table
     from vcc.models.delta_lookup import DeltaLookupModel
 
@@ -139,5 +146,5 @@ def test_model_rejects_wrong_weight_shape(pair, gene_space: GeneSpace) -> None:
 
     table = build_delta_table(pair[0], gene_space)
     m = DeltaLookupModel(table, gene_weights=np.ones(10, dtype=np.float32))
-    with pytest.raises(ValueError, match="不符"):
+    with pytest.raises(ValueError, match="does not match"):
         m.factors(next(iter(table.log2fc)), len(gene_space))

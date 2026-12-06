@@ -1,4 +1,4 @@
-# 兩台筆電 (macOS + Windows) 都會發 PR —— 行尾一律正規化, 避免整檔 diff
+# PRs come from two laptops (macOS + Windows) -- normalise line endings so whole files do not re-diff
 * text=auto eol=lf
 
 *.py    text eol=lf

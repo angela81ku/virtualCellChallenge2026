@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
-"""量「擾動效應從一條細胞株轉到另一條」還剩多少。
+"""Measure how much of a perturbation effect survives the move from one cell line to another.
 
-這是整個 delta 查表策略的前提。如果 K562 的效應完全轉不到別的細胞株，
-那查表就沒用, 得改用別的方法。
+This is the premise of the whole delta lookup strategy. If K562 effects do not transfer at all,
+the lookup table is useless and we need a different approach.
 
-外部分析宣稱跨細胞類型只剩 0.016–0.037（見 docs/results.md）。
-**我們自己量一次**, 不要靠別人的數字。
+Outside analysis claims only 0.016-0.037 survives across cell types (see docs/results.md).
+**Measure it ourselves once**; do not rely on someone else's number.
 
-方法: Replogle 在 K562 與 RPE1 上打了同一批基因。對每個共同的擾動,
-比較它在兩條細胞株裡的 log2FC 向量。
+Method: Replogle knocked down the same batch of genes in K562 and in RPE1. For every shared
+perturbation, compare its log2FC vector between the two cell lines.
 
     uv run python scripts/03_measure_transfer.py
 
-### 為什麼一定要有「錯配對照」
+### Why the mismatched control is mandatory
 
-單看「配對相關性 = 0.05」無法判斷那是微弱訊號還是純噪音。
-所以同時算**錯配**的相關性（K562 的基因 A vs RPE1 的基因 B）。
-兩者的差距才是真正的可轉移訊號。
+"Paired correlation = 0.05" on its own cannot tell weak signal from pure noise. So we also
+compute the **mismatched** correlation (gene A in K562 vs gene B in RPE1). The gap between the
+two is the genuinely transferable signal.
 """
 
 from __future__ import annotations
@@ -31,19 +31,19 @@ CONTROL_TAG = "non-targeting"
 
 
 def perturbation_symbol(name: str) -> str | None:
-    """obs index 形如 '0_A1BG_P1_ENSG00000121410' → 'A1BG'。"""
+    """obs index looks like '0_A1BG_P1_ENSG00000121410' -> 'A1BG'."""
     parts = str(name).split("_")
     return parts[1].upper() if len(parts) >= 2 else None
 
 
 def log2fc_table(path: Path, min_cells: int, max_fold_expr: float):
-    """回傳 (擾動symbol -> log2FC 向量, 基因symbol 陣列)。
+    """Return (perturbation symbol -> log2FC vector, array of gene symbols).
 
-    log2FC = log2( 該擾動的 CPM / 所有 non-targeting 的平均 CPM )
+    log2FC = log2( that perturbation's CPM / the mean CPM of all non-targeting )
     """
     a = ad.read_h5ad(path)
     X = np.asarray(a.X, dtype=np.float64)
-    # 每列正規化成 CPM, 消掉 library size 差異
+    # Normalise each row to CPM, cancelling library-size differences
     X = X / np.clip(X.sum(axis=1, keepdims=True), 1e-9, None) * 1e6
 
     names = [str(n) for n in a.obs_names]
@@ -62,11 +62,11 @@ def log2fc_table(path: Path, min_cells: int, max_fold_expr: float):
     table: dict[str, np.ndarray] = {}
     for row, name in zip(lfc, [n for n, keep in zip(names, ok, strict=True) if keep], strict=True):
         sym = perturbation_symbol(name)
-        if sym and sym not in table:  # 同一基因多把 guide 取第一個
+        if sym and sym not in table:  # several guides per gene: take the first
             table[sym] = row
     print(
-        f"  {path.name}: {int(is_ctrl.sum())} 對照 / "
-        f"{len(table):,} 個通過品管的擾動 ({int(ok.sum())} 列) / {len(genes):,} 基因"
+        f"  {path.name}: {int(is_ctrl.sum())} controls / "
+        f"{len(table):,} perturbations passing QC ({int(ok.sum())} rows) / {len(genes):,} genes"
     )
     return table, genes
 
@@ -76,19 +76,21 @@ def main() -> int:
     ap.add_argument("--k562", type=Path, default=Path("data/public/K562_gwps_raw_bulk.h5ad"))
     ap.add_argument("--rpe1", type=Path, default=Path("data/public/rpe1_raw_bulk.h5ad"))
     ap.add_argument("--min-cells", type=int, default=25)
-    ap.add_argument("--max-fold-expr", type=float, default=0.5, help="至少要打掉一半")
+    ap.add_argument(
+        "--max-fold-expr", type=float, default=0.5, help="must knock down at least half"
+    )
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
 
-    print("讀取 pseudo-bulk:")
+    print("reading pseudo-bulk:")
     k_tab, k_genes = log2fc_table(args.k562, args.min_cells, args.max_fold_expr)
     r_tab, r_genes = log2fc_table(args.rpe1, args.min_cells, args.max_fold_expr)
 
     shared_perts = sorted(set(k_tab) & set(r_tab))
     shared_genes = sorted(set(k_genes) & set(r_genes))
-    print(f"\n共同的擾動: {len(shared_perts):,}   共同的量測基因: {len(shared_genes):,}")
+    print(f"\nshared perturbations: {len(shared_perts):,}   shared genes: {len(shared_genes):,}")
     if not shared_perts:
-        print("沒有共同擾動, 無法比較")
+        print("no shared perturbations, nothing to compare")
         return 1
 
     ki = {g: i for i, g in enumerate(k_genes)}
@@ -110,34 +112,40 @@ def main() -> int:
 
     rng = np.random.default_rng(args.seed)
     perm = rng.permutation(len(shared_perts))
-    # 確保沒有人被配到自己
+    # Make sure nobody got paired with itself
     while np.any(perm == np.arange(len(perm))):
         perm = rng.permutation(len(shared_perts))
     mismatched = corr(K, R[perm])
 
-    print("\n=== 同一個 knockdown 在 K562 vs RPE1 的效應相關性 ===")
-    for label, v in (("配對 (同一個基因)", matched), ("錯配 (隨機配對) ← 對照", mismatched)):
+    print("\n=== correlation of the same knockdown's effect in K562 vs RPE1 ===")
+    for label, v in (
+        ("matched (same gene)", matched),
+        ("mismatched (random) <- control", mismatched),
+    ):
         print(
-            f"  {label:26s} 中位 {np.median(v):+.4f}   "
-            f"平均 {v.mean():+.4f}   IQR [{np.percentile(v, 25):+.3f}, {np.percentile(v, 75):+.3f}]"
+            f"  {label:30s} median {np.median(v):+.4f}   "
+            f"mean {v.mean():+.4f}   IQR [{np.percentile(v, 25):+.3f}, {np.percentile(v, 75):+.3f}]"
         )
 
     gap = np.median(matched) - np.median(mismatched)
-    print(f"\n  配對比錯配高 {gap:+.4f}")
+    print(f"\n  matched exceeds mismatched by {gap:+.4f}")
     above = (matched > np.percentile(mismatched, 95)).mean() * 100
-    print(f"  配對 > 錯配的 95 百分位的比例: {above:.1f}%")
+    print(f"  fraction of matched above the 95th percentile of mismatched: {above:.1f}%")
 
-    print("\n=== 訊號最強的 10 個擾動 ===")
+    print("\n=== the 10 perturbations with the strongest signal ===")
     for i in np.argsort(matched)[::-1][:10]:
         print(f"  {shared_perts[i]:<12s} r = {matched[i]:+.3f}")
 
-    print("\n=== 判讀 ===")
+    print("\n=== reading ===")
     if gap < 0.02:
-        print("  跨細胞株幾乎沒有可轉移的訊號 —— 查表策略需要重新考慮")
+        print("  almost no transferable signal across cell lines -- rethink the lookup strategy")
     elif gap < 0.10:
-        print("  訊號微弱但確實存在。單一來源不夠, 需要合併多個螢幕（與外部分析一致）")
+        print(
+            "  signal is weak but real. One source is not enough; merge several screens "
+            "(consistent with outside analysis)"
+        )
     else:
-        print("  訊號明顯。查表策略可行")
+        print("  signal is clear. The lookup strategy is viable")
     return 0
 
 

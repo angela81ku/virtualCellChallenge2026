@@ -1,4 +1,4 @@
-# 原始資料絕不進版控 —— 631 MB，而且官方隨時可能重發
+# Raw data never goes into version control -- 631 MB, and the organisers may reissue it at any time
 data/controls/
 data/raw/
 data/interim/
@@ -8,11 +8,11 @@ data/processed/
 *.npz
 *.parquet
 
-# 提交檔（每個 context 138,400 × 18,533）
+# Submission files (138,400 x 18,533 per context)
 submissions/
 *.vcc
 
-# 評估快取
+# Evaluation cache
 .eval_cache/
 results/**/*.csv
 
@@ -29,11 +29,11 @@ venv/
 # macOS
 .DS_Store
 
-# 報告產生物 —— HTML 內嵌 base64 圖片會很大, 用 `make report` 重新產生
+# Report artefacts -- HTML with inlined base64 images gets large; regenerate with `make report`
 reports/
 
-# 提交檔 —— 每份數 GB
+# Submission files -- several GB each
 submissions/
 
-# 公開資料集（可重新下載，不進版控）
+# Public datasets (re-downloadable, not version controlled)
 data/public/

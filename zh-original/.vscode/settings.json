@@ -1,0 +1,35 @@
+{
+  // Python 擴充套件會自動偵測 workspace 根目錄的 .venv/
+  // 不寫死路徑, 這樣 macOS (.venv/bin) 與 Windows (.venv/Scripts) 都能用
+  "python.terminal.activateEnvInCurrentTerminal": true,
+
+  "python.testing.pytestEnabled": true,
+  "python.testing.unittestEnabled": false,
+  "python.testing.pytestArgs": ["tests"],
+
+  "[python]": {
+    "editor.defaultFormatter": "charliermarsh.ruff",
+    "editor.formatOnSave": true,
+    "editor.codeActionsOnSave": {
+      "source.organizeImports.ruff": "explicit"
+    }
+  },
+
+  // `# %%` 互動視窗: 圖表顯示在旁邊, 工作目錄固定為專案根目錄
+  "jupyter.interactiveWindow.textEditor.executeSelection": true,
+  "jupyter.notebookFileRoot": "${workspaceFolder}",
+
+  "files.exclude": {
+    "**/__pycache__": true,
+    "**/.pytest_cache": true,
+    "**/.ruff_cache": true,
+    "**/.mypy_cache": true
+  },
+
+  // 631 MB 的 h5ad 不要進搜尋索引
+  "search.exclude": {
+    "data/controls": true,
+    ".venv": true,
+    "uv.lock": true
+  }
+}
