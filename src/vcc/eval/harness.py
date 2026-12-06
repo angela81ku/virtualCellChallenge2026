@@ -20,6 +20,7 @@ from __future__ import annotations
 import dataclasses
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 import anndata as ad
 import numpy as np
@@ -57,7 +58,7 @@ METRIC_SHORT_NAMES = {
 #: outright that "DE numbers differ between engines" -- the same model would score differently on
 #: a CPU and a GPU machine, making every existing baseline incomparable. Found on 2026-09-19
 #: when cell-eval2 blocked us on a GPU machine.
-DE_BACKEND = "pdex"
+DE_BACKEND: Literal["pdex"] = "pdex"
 
 
 def official_config(**overrides: object) -> EvalConfig:
